@@ -75,6 +75,10 @@ describe("implied end tags", () => {
       "<select><option>a</option><option>b</option><optgroup><option>c</option></optgroup></select>",
     ],
     [
+      "<select><output>a<output>b",
+      "<select></select><output>a<output>b</output></output>",
+    ],
+    [
       "<ruby>a<rt>b<rp>c<rt>d</ruby>",
       "<ruby>a<rt>b</rt><rp>c</rp><rt>d</rt></ruby>",
     ],
@@ -802,7 +806,88 @@ describe("options", () => {
     ]);
   });
 
-  test("removeComments: the DOM without the comments, text joined", () => {
+  test("removeDirectives", () => {
+    const options = { removeDirectives: true };
+    const xml = { ...options, xmlMode: true };
+    assert.deepEqual(
+      tree(
+        parse(
+          '<?xml version="1.0"?><!DOCTYPE r><r>a<?pi x?>b<!decl>c<!--d--><![CDATA[e]]></r>',
+          xml,
+        ),
+      ),
+      [
+        [
+          "tag",
+          "r",
+          [
+            ["text", "abc"],
+            ["comment", "d"],
+            ["cdata", undefined, [["text", "e"]]],
+          ],
+        ],
+      ],
+    );
+    assert.deepEqual(
+      tree(parse("a<!DOCTYPE html>b<?pi?><!decl><!--c-->", options)),
+      [
+        ["text", "ab"],
+        ["comment", "?pi?"],
+        ["comment", "decl"],
+        ["comment", "c"],
+      ],
+    );
+    assert.deepEqual(
+      tree(parse("a <?pi?> \n b", { ...xml, normalizeWhitespace: true })),
+      [["text", "a b"]],
+    );
+    // Both complete references decode. The one split by the directive stays.
+    assert.deepEqual(
+      tree(parse("&lt;&am<?pi?>p;&gt;", { ...xml, decodeEntities: true })),
+      [["text", "<&amp;>"]],
+    );
+    assert.deepEqual(events("a<?pi x?><!decl>b", xml), [
+      ["text", "a"],
+      ["processinginstruction", "?pi", "?pi x?"],
+      ["processinginstruction", "!decl", "!decl"],
+      ["text", "b"],
+      ["end"],
+    ]);
+    assert.deepEqual(events("<!DOCTYPE html><?pi?>", options), [
+      ["processinginstruction", "!doctype", "!DOCTYPE html"],
+      ["comment", "?pi?"],
+      ["end"],
+    ]);
+  });
+
+  test("removeDirectives: the text node spans the directives inside it", () => {
+    const options = {
+      xmlMode: true,
+      removeDirectives: true,
+      withStartIndices: true,
+      withEndIndices: true,
+    };
+    assert.deepEqual(indices(parse("<p><?x?>a<!x>b<?y?></p>", options)), [
+      ["p", 0, 22, [["ab", 8, 13]]],
+    ]);
+  });
+
+  test("removeComments and removeDirectives together", () => {
+    const options = { removeComments: true, removeDirectives: true };
+    for (const xmlMode of [false, true]) {
+      assert.deepEqual(
+        tree(
+          parse("a<!DOCTYPE r>b<!--c--><?pi?>d<!decl>e", {
+            ...options,
+            xmlMode,
+          }),
+        ),
+        [["text", "abde"]],
+      );
+    }
+  });
+
+  test("removeComments and removeDirectives: the DOM with those nodes removed, text joined", () => {
     const TOKENS = [
       "a",
       " ",
@@ -814,6 +899,7 @@ describe("options", () => {
       "<!---->",
       "<!-->",
       "<?y>",
+      "<?pi x?>",
       "</ z>",
       "<!w>",
       "<![CDATA[c]]>",
@@ -836,28 +922,41 @@ describe("options", () => {
       { normalizeWhitespace: true },
       { withStartIndices: true, withEndIndices: true },
       { decodeEntities: decodeAmp },
+      {
+        xmlMode: true,
+        decodeEntities: true,
+        normalizeWhitespace: true,
+        withStartIndices: true,
+        withEndIndices: true,
+      },
+    ];
+    const removals = [
+      { removeComments: true },
+      { removeDirectives: true },
+      { removeComments: true, removeDirectives: true },
     ];
     const plain = (nodes) =>
       nodes.map(({ parent, prev, next, children, ...node }) => ({
         ...node,
         ...(children && { children: plain(children) }),
       }));
-    // Removes the comments from a DOM parsed without the option, joining the
-    // text on both sides of each, where runs of normalized whitespace join too
-    const withoutComments = (nodes, normalizeWhitespace) => {
+    // Remove nodes from the unfiltered DOM and join adjacent text, including
+    // runs of normalized whitespace at the join.
+    const withoutRemoved = (nodes, options) => {
       const result = [];
       for (const node of nodes) {
-        if (node.type == "comment") continue;
+        if (node.type == "comment" && options.removeComments) continue;
+        if (node.type == "directive" && options.removeDirectives) continue;
         const prev = result.at(-1);
         if (node.type == "text" && prev?.type == "text") {
           prev.data +=
-            normalizeWhitespace && prev.data.endsWith(" ")
+            options.normalizeWhitespace && prev.data.endsWith(" ")
               ? node.data.replace(/^ /, "")
               : node.data;
           if ("endIndex" in node) prev.endIndex = node.endIndex;
         } else {
           if (node.children) {
-            node.children = withoutComments(node.children, normalizeWhitespace);
+            node.children = withoutRemoved(node.children, options);
           }
           result.push(node);
         }
@@ -871,14 +970,15 @@ describe("options", () => {
           { length: 1 + Math.floor(next() * 12) },
           () => TOKENS[Math.floor(next() * TOKENS.length)],
         ).join("");
-        assert.deepEqual(
-          plain(parse(input, { ...options, removeComments: true })),
-          withoutComments(
-            plain(parse(input, options)),
-            options.normalizeWhitespace,
-          ),
-          `${JSON.stringify(input)} ${JSON.stringify(options)}`,
-        );
+        const dom = parse(input, options);
+        for (const removal of removals) {
+          const filtered = { ...options, ...removal };
+          assert.deepEqual(
+            plain(parse(input, filtered)),
+            withoutRemoved(plain(dom), filtered),
+            `${JSON.stringify(input)} ${JSON.stringify(filtered)}`,
+          );
+        }
       }
     }
   });

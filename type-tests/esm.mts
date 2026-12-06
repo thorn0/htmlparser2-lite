@@ -11,6 +11,7 @@ const decoded = parse("&amp;", {
 console.log(htmlparser.serialize(decoded, { decodeEntities: true }));
 parse("&amp;", { decodeEntities: true, xmlMode: true });
 parse("<!--a-->", { removeComments: true, withEndIndices: true });
+parse("<?xml version='1.0'?><r/>", { xmlMode: true, removeDirectives: true });
 
 const dom = htmlparser.parse("<b>1</b><p><b>2</b>");
 const x = dom[0];

@@ -277,11 +277,23 @@ export interface HandlerOptions {
    * are created for them, also for the markup parsed as comments (in HTML,
    * e.g. `<?x?>` and `<!x>`). The text on both sides of a comment becomes
    * one text node, whose `startIndex` and `endIndex` then include the
-   * comment. Directives like `<!DOCTYPE html>` stay.
+   * comment. Directives like `<!DOCTYPE html>` stay: see `removeDirectives`.
    *
    * Default: `false`
    */
   removeComments?: boolean;
+
+  /**
+   * Leave directives out, to save memory where they aren't needed: no nodes
+   * are created for the doctype, and in XML for `<?xml?>` and the other
+   * `<?x?>` and `<!x>` (everything reported through
+   * `onprocessinginstruction`). The text on both sides of a directive becomes
+   * one text node, whose `startIndex` and `endIndex` then include the
+   * directive.
+   *
+   * Default: `false`
+   */
+  removeDirectives?: boolean;
 
   /**
    * Set `startIndex` of nodes: the index of their first character in the

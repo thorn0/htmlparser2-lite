@@ -46,6 +46,7 @@ Here and below, "in SVG and MathML" means inside `<svg>` and `<math>`, except in
 | --- | --- | --- |
 | `normalizeWhitespace` | `false` | Replace each run of whitespace in text with a single space |
 | `removeComments` | `false` | Leave comments out, to save memory where they aren't needed: no nodes are created for them, also for the markup parsed as comments (e.g. `<?xml?>` in HTML). The text on both sides of a comment becomes one text node, whose `startIndex` and `endIndex` then include the comment |
+| `removeDirectives` | `false` | Leave directives out, to save memory where they aren't needed: no nodes are created for the doctype, and in XML for `<?xml?>` and the other `<?…?>` and `<!…>`. The text on both sides of a directive becomes one text node, whose `startIndex` and `endIndex` then include the directive |
 | `withStartIndices` | `false` | Set `startIndex` of nodes: the index of their first character in the input |
 | `withEndIndices` | `false` | Set `endIndex` of nodes: the index of their last character (for elements, of their end tag) |
 

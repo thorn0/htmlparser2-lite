@@ -1,7 +1,7 @@
-const words = (str) => new Set(str.split(" "));
-
-const VOID_ELEMENTS = words(
-  "area base basefont br col command embed frame hr img input isindex keygen link meta param source track wbr",
+const VOID_ELEMENTS = new Set(
+  "area base basefont br col command embed frame hr img input isindex keygen link meta param source track wbr".split(
+    " ",
+  ),
 );
 // "svg" and "math" for the elements whose content is SVG and MathML, false
 // for the elements in those whose content is HTML
@@ -35,27 +35,30 @@ const TEXT_ONLY = new Map(
 );
 
 // Opening an element implicitly closes the current element if it's one of
-// the elements mapped to it
+// the elements mapped to it. A rule is "both/closed/opened": opening an
+// element in `both` or `opened` closes one in `both` or `closed`, e.g. "th/td"
+// for <th> closing <th> or <td> (shorter than listing the names twice)
 const IMPLIED_CLOSE = new Map(
   [
-    "tr/tr th td",
-    "th/th td",
-    "td/thead th td",
-    "body/head link script",
-    "a/a",
-    "li/li",
-    "p address article aside blockquote details div dl fieldset figcaption figure footer form header hr main nav ol pre section table ul/p",
-    "h1 h2 h3 h4 h5 h6/h1 h2 h3 h4 h5 h6 p",
-    "select input output button datalist textarea/input option optgroup select button datalist textarea",
-    "option/option",
-    "optgroup/optgroup option",
-    "dd dt/dd dt",
-    "rt rp/rt rp",
-    "thead tbody tfoot/thead tbody tfoot tr td th",
+    "tr/th td",
+    "th/td",
+    "td/thead th",
+    "/head link script/body",
+    "a",
+    "li",
+    "p//address article aside blockquote details div dl fieldset figcaption figure footer form header hr main nav ol pre section table ul",
+    "h1 h2 h3 h4 h5 h6/p",
+    "select input button datalist textarea/option optgroup/output",
+    "option",
+    "optgroup/option",
+    "dd dt",
+    "rt rp",
+    "thead tbody tfoot/tr td th",
   ].flatMap((rule) => {
-    const [opened, closed] = rule.split("/");
-    const closedSet = words(closed);
-    return opened.split(" ").map((name) => [name, closedSet]);
+    const [both, closed, opened] = rule.split("/");
+    const names = (only = "") => `${both} ${only}`.trim().split(" ");
+    const closedSet = new Set(names(closed));
+    return names(opened).map((name) => [name, closedSet]);
   }),
 );
 
@@ -118,6 +121,9 @@ const tagType = (name) =>
 const isTag = ({ type }) => type == "tag" || type == "script" || type == "style";
 
 const lowerCase = (str, enabled) => (enabled ? str.toLowerCase() : str);
+
+// In XML the directive name ends at whitespace or a slash
+const xmlDirectiveName = (value) => value.split(/[\s/]/, 1)[0];
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 
@@ -278,19 +284,6 @@ class Parse {
     this._handler.oncomment?.(data);
   }
 
-  // The name is the first word in XML, and "doctype" in HTML (the only
-  // declaration there)
-  _instruction(prefix, value, data) {
-    this._handler.onprocessinginstruction?.(
-      prefix +
-        lowerCase(
-          this._xmlMode ? value.split(/[\s/]/)[0] : value.slice(0, 7),
-          this._lowerCaseTags,
-        ),
-      prefix + data,
-    );
-  }
-
   // The text of the input from `start` to `end`, `raw` if it isn't decoded
   _text(input, start, end, raw) {
     if (end > start) {
@@ -392,13 +385,24 @@ class Parse {
           } else if (instructionEnd) {
             // Unlike in htmlparser2, the data ends with "?", so that it's
             // serialized back as it was
-            state._instruction("?", instruction, `${instruction}?`);
+            handler.onprocessinginstruction?.(
+              "?" + lowerCase(xmlDirectiveName(instruction), lowerCaseTags),
+              `?${instruction}?`,
+            );
           }
         } else if (!xmlMode && !/^doctype/i.test(declaration)) {
           // A declaration: in HTML, anything but DOCTYPE is a comment
           state._comment(declaration);
         } else if (declarationEnd) {
-          state._instruction("!", declaration, declaration);
+          // In HTML the name is the first seven letters ("doctype")
+          handler.onprocessinginstruction?.(
+            "!" +
+              lowerCase(
+                xmlMode ? xmlDirectiveName(declaration) : declaration.slice(0, 7),
+                lowerCaseTags,
+              ),
+            "!" + declaration,
+          );
         }
         continue;
       }
@@ -522,9 +526,9 @@ class DomBuilder {
     builder._dom = [];
     // The element whose content is being parsed, null at the top
     builder._current = null;
-    // Parse skips a missing callback, and then ontext appends the text after
-    // a comment to the text before it
+    // Parse skips missing callbacks, so ontext joins the surrounding text
     if (options.removeComments) builder.oncomment = null;
+    if (options.removeDirectives) builder.onprocessinginstruction = null;
   }
 
   _add(node) {
