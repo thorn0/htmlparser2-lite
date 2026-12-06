@@ -31,6 +31,12 @@ const parser = new htmlparser.Parser({
 });
 parser.end("<p id=1>text");
 
+// null and undefined are parsed as empty, but only unofficially
+// @ts-expect-error
+parse(null);
+// @ts-expect-error
+parser.end(undefined);
+
 const div: htmlparser.DomTagNode = htmlparser.create("div.foo", { id: "x" }, [
   "text",
   htmlparser.findOne("p", dom) ?? undefined,

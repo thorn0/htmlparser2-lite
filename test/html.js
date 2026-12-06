@@ -579,6 +579,15 @@ describe("the end of the input", () => {
   });
 });
 
+// Unofficially, for code migrating from htmlparser2-20kb: the types allow
+// only strings
+test("null and undefined markup are parsed as empty", () => {
+  for (const markup of [null, undefined]) {
+    assert.deepEqual(parse(markup), []);
+    assert.deepEqual(events(markup), [["end"]]);
+  }
+});
+
 describe("decodeEntities", () => {
   const xml = { xmlMode: true, decodeEntities: true };
   // For HTML mode without a DOM

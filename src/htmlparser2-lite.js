@@ -477,8 +477,9 @@ class Parse {
 
 function Parser(handler, options = {}) {
   this.startIndex = this.endIndex = 0;
-  this.end = (input = "") =>
-    new Parse(this, handler, options)._run(input, options);
+  // null too, which htmlparser2-20kb accepted (unofficially: not in the types)
+  this.end = (input) =>
+    new Parse(this, handler, options)._run(input ?? "", options);
 }
 
 // Nodes are created with all their properties, so that they share shapes
@@ -593,9 +594,10 @@ class DomBuilder {
   }
 }
 
-const parse = (markup = "", options = {}) => {
+// null too, like Parser#end
+const parse = (markup, options = {}) => {
   const builder = new DomBuilder(options);
-  new Parse(builder, builder, options)._run(markup, options);
+  new Parse(builder, builder, options)._run(markup ?? "", options);
   return builder._dom;
 };
 
