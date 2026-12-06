@@ -1,6 +1,7 @@
 const { describe, test } = require("node:test");
 const assert = require("node:assert/strict");
 const htmlparser = require("../dist/htmlparser2-lite");
+const { random } = require("../fuzz/random.js");
 
 const { parse, serialize, Parser } = htmlparser;
 
@@ -34,6 +35,9 @@ const events = (html, options) => {
   new Parser(handler, options).end(html);
   return log;
 };
+
+// Decodes for HTML mode without a DOM
+const decodeAmp = (text) => text.replaceAll("&amp;", "&");
 
 describe("implied end tags", () => {
   for (const [html, expected] of [
@@ -306,9 +310,12 @@ describe("text-only elements", () => {
   });
 
   test("the text of <title> and <textarea> is decoded", () => {
-    const decodeEntities = (text) => text.replaceAll("&amp;", "&");
     assert.deepEqual(
-      tree(parse("<title>&amp;</title><xmp>&amp;</xmp>", { decodeEntities })),
+      tree(
+        parse("<title>&amp;</title><xmp>&amp;</xmp>", {
+          decodeEntities: decodeAmp,
+        }),
+      ),
       [
         ["tag", "title", [["text", "&"]]],
         ["tag", "xmp", [["text", "&amp;"]]],
@@ -590,8 +597,6 @@ test("null and undefined markup are parsed as empty", () => {
 
 describe("decodeEntities", () => {
   const xml = { xmlMode: true, decodeEntities: true };
-  // For HTML mode without a DOM
-  const decodeAmp = (text) => text.replaceAll("&amp;", "&");
 
   test("XML mode: XML entities and numeric references, only terminated ones", () => {
     const [a] = parse(
@@ -703,6 +708,14 @@ describe("decodeEntities", () => {
 });
 
 describe("options", () => {
+  const indices = (nodes) =>
+    nodes.map((node) => [
+      node.name ?? node.data,
+      node.startIndex,
+      node.endIndex,
+      ...(node.children ? [indices(node.children)] : []),
+    ]);
+
   test("lowerCaseTags", () => {
     assert.deepEqual(tree(parse("<DIV><Br></DIV>")), [
       ["tag", "div", [["tag", "br", []]]],
@@ -724,6 +737,150 @@ describe("options", () => {
         ["text", " "],
       ],
     );
+  });
+
+  test("removeComments", () => {
+    const options = { removeComments: true };
+    // Also the markup parsed as comments in HTML
+    assert.deepEqual(
+      tree(
+        parse("<p>a<!--x-->b<?y?>c</ z><!w>d<![CDATA[v]]>e<!---->", options),
+      ),
+      [["tag", "p", [["text", "abcde"]]]],
+    );
+    // Directives and CDATA stay
+    assert.deepEqual(
+      tree(parse("<!DOCTYPE html><!--x-->a<svg>b<!--y--><![CDATA[c]]>", options)),
+      [
+        ["directive", "!doctype"],
+        ["text", "a"],
+        ["tag", "svg", [["text", "bc"]]],
+      ],
+    );
+    assert.deepEqual(
+      tree(
+        parse("<?x?><!--y-->b<!--z--><![CDATA[c]]>d", {
+          ...options,
+          xmlMode: true,
+        }),
+      ),
+      [
+        ["directive", "?x"],
+        ["text", "b"],
+        ["cdata", undefined, [["text", "c"]]],
+        ["text", "d"],
+      ],
+    );
+    assert.deepEqual(
+      tree(parse("a <!--x--> \n b", { ...options, normalizeWhitespace: true })),
+      [["text", "a b"]],
+    );
+    // Each part of the text is decoded on its own
+    assert.deepEqual(
+      tree(
+        parse("&amp;am<!--x-->p;", { ...options, decodeEntities: decodeAmp }),
+      ),
+      [["text", "&amp;"]],
+    );
+    // The option is for parse, Parser still calls oncomment
+    assert.deepEqual(events("a<!--x-->b", options), [
+      ["text", "a"],
+      ["comment", "x"],
+      ["text", "b"],
+      ["end"],
+    ]);
+  });
+
+  test("removeComments: the text node spans the comments inside it", () => {
+    const options = {
+      removeComments: true,
+      withStartIndices: true,
+      withEndIndices: true,
+    };
+    assert.deepEqual(indices(parse("<p>a<!--x-->b<!--y--></p>", options)), [
+      ["p", 0, 24, [["ab", 3, 12]]],
+    ]);
+  });
+
+  test("removeComments: the DOM without the comments, text joined", () => {
+    const TOKENS = [
+      "a",
+      " ",
+      "\n",
+      "&amp;",
+      "&am",
+      "p;",
+      "<!--x-->",
+      "<!---->",
+      "<!-->",
+      "<?y>",
+      "</ z>",
+      "<!w>",
+      "<![CDATA[c]]>",
+      "<!DOCTYPE html>",
+      "</x>",
+      "<p>",
+      "</p>",
+      "<b>",
+      "</b>",
+      "<br>",
+      "<svg>",
+      "</svg>",
+      "<script>",
+      "</script>",
+    ];
+    const optionSets = [
+      {},
+      { xmlMode: true },
+      { recognizeCDATA: true },
+      { normalizeWhitespace: true },
+      { withStartIndices: true, withEndIndices: true },
+      { decodeEntities: decodeAmp },
+    ];
+    const plain = (nodes) =>
+      nodes.map(({ parent, prev, next, children, ...node }) => ({
+        ...node,
+        ...(children && { children: plain(children) }),
+      }));
+    // Removes the comments from a DOM parsed without the option, joining the
+    // text on both sides of each, where runs of normalized whitespace join too
+    const withoutComments = (nodes, normalizeWhitespace) => {
+      const result = [];
+      for (const node of nodes) {
+        if (node.type == "comment") continue;
+        const prev = result.at(-1);
+        if (node.type == "text" && prev?.type == "text") {
+          prev.data +=
+            normalizeWhitespace && prev.data.endsWith(" ")
+              ? node.data.replace(/^ /, "")
+              : node.data;
+          if ("endIndex" in node) prev.endIndex = node.endIndex;
+        } else {
+          if (node.children) {
+            node.children = withoutComments(node.children, normalizeWhitespace);
+          }
+          result.push(node);
+        }
+      }
+      return result;
+    };
+    const next = random(1);
+    for (const options of optionSets) {
+      for (let i = 0; i < 500; i++) {
+        const input = Array.from(
+          { length: 1 + Math.floor(next() * 12) },
+          () => TOKENS[Math.floor(next() * TOKENS.length)],
+        ).join("");
+        assert.deepEqual(
+          plain(parse(input, { ...options, removeComments: true })),
+          withoutComments(
+            plain(parse(input, options)),
+            options.normalizeWhitespace,
+          ),
+          `${JSON.stringify(input)} ${JSON.stringify(options)}`,
+        );
+      }
+    }
   });
 
   test("indices: elements open at the end of the input end there", () => {
@@ -753,13 +910,6 @@ describe("options", () => {
 
   test("withStartIndices and withEndIndices", () => {
     const html = "<!doctype html>a<p>b<!--c--><div>d</div>";
-    const indices = (nodes) =>
-      nodes.map((node) => [
-        node.name ?? node.data,
-        node.startIndex,
-        node.endIndex,
-        ...(node.children ? [indices(node.children)] : []),
-      ]);
     assert.deepEqual(
       indices(parse(html, { withStartIndices: true, withEndIndices: true })),
       [

@@ -515,6 +515,9 @@ class DomBuilder {
     builder._dom = [];
     // The element whose content is being parsed, null at the top
     builder._current = null;
+    // Parse skips a missing callback, and then ontext appends the text after
+    // a comment to the text before it
+    if (options.removeComments) builder.oncomment = null;
   }
 
   _add(node) {

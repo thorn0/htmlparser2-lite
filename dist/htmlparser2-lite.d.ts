@@ -273,6 +273,16 @@ export interface HandlerOptions {
   normalizeWhitespace?: boolean;
 
   /**
+   * Leave comments out, including the markup parsed as comments (in HTML,
+   * e.g. `<?x?>` and `<!x>`). The text on both sides of a comment becomes
+   * one text node, whose `startIndex` and `endIndex` then include the
+   * comment. Directives like `<!DOCTYPE html>` stay.
+   *
+   * Default: `false`
+   */
+  removeComments?: boolean;
+
+  /**
    * Set `startIndex` of nodes: the index of their first character in the
    * input.
    *
