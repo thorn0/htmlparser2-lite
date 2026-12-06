@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0
 
 - `parse` has a new option, `removeDirectives`, which saves memory by leaving directives out of the DOM. The text on both sides of each one becomes one text node.
 
