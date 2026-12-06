@@ -45,7 +45,7 @@ Here and below, "in SVG and MathML" means inside `<svg>` and `<math>`, except in
 | Option | Default | Effect |
 | --- | --- | --- |
 | `normalizeWhitespace` | `false` | Replace each run of whitespace in text with a single space |
-| `removeComments` | `false` | Leave comments out, including the markup parsed as comments (e.g. `<?xml?>` in HTML). The text on both sides of a comment becomes one text node, whose `startIndex` and `endIndex` then include the comment |
+| `removeComments` | `false` | Leave comments out, to save memory where they aren't needed: no nodes are created for them, also for the markup parsed as comments (e.g. `<?xml?>` in HTML). The text on both sides of a comment becomes one text node, whose `startIndex` and `endIndex` then include the comment |
 | `withStartIndices` | `false` | Set `startIndex` of nodes: the index of their first character in the input |
 | `withEndIndices` | `false` | Set `endIndex` of nodes: the index of their last character (for elements, of their end tag) |
 

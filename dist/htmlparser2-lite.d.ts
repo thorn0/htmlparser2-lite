@@ -273,7 +273,8 @@ export interface HandlerOptions {
   normalizeWhitespace?: boolean;
 
   /**
-   * Leave comments out, including the markup parsed as comments (in HTML,
+   * Leave comments out, to save memory where they aren't needed: no nodes
+   * are created for them, also for the markup parsed as comments (in HTML,
    * e.g. `<?x?>` and `<!x>`). The text on both sides of a comment becomes
    * one text node, whose `startIndex` and `endIndex` then include the
    * comment. Directives like `<!DOCTYPE html>` stay.

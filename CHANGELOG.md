@@ -6,4 +6,4 @@
 
 ## 2.1.0
 
-- `parse` has a new option, `removeComments`, which leaves comments out of the DOM and joins the text on both sides of each one.
+- `parse` has a new option, `removeComments`, which saves memory by leaving comments out of the DOM. The text on both sides of each one becomes one text node.
