@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.1
 
 - Parsing is about 8–15% faster: it creates fewer short-lived objects, about a third less garbage per tag and two thirds less per comment, also when `removeComments` drops it.
 
