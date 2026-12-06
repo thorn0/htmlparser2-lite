@@ -335,7 +335,9 @@ class Parse {
       index = tokenEnd;
       state._setPosition(start, index - 1);
 
-      const [, startTag, startTagEnd, endTag] = match;
+      // Object patterns read the groups directly: array patterns iterate,
+      // which allocates objects for each token
+      const { 1: startTag, 2: startTagEnd, 3: endTag } = match;
 
       if (endTag) {
         // Drop an unterminated end tag, it can only be at the end of the
@@ -348,18 +350,17 @@ class Parse {
       }
 
       if (!startTag) {
-        const [
-          ,
-          bogusEndTag,
-          comment,
-          commentEnd,
-          cdata,
-          cdataEnd,
-          declaration,
-          declarationEnd,
-          instruction,
-          instructionEnd,
-        ] = other;
+        const {
+          1: bogusEndTag,
+          2: comment,
+          3: commentEnd,
+          4: cdata,
+          5: cdataEnd,
+          6: declaration,
+          7: declarationEnd,
+          8: instruction,
+          9: instructionEnd,
+        } = other;
 
         if (comment != null) {
           // A partial "--!>" at the end of the input isn't part of an HTML
@@ -416,8 +417,14 @@ class Parse {
         match = ATTRIBUTE.exec(input);
         if (!match) break;
         index = ATTRIBUTE.lastIndex;
-        const [, before, rawKey, doubleQuoted, singleQuoted, unquoted, after] =
-          match;
+        const {
+          1: before,
+          2: rawKey,
+          3: doubleQuoted,
+          4: singleQuoted,
+          5: unquoted,
+          6: after,
+        } = match;
         if (rawKey) {
           const key = lowerCase(rawKey, lowerCaseAttributeNames);
           if (!Object.hasOwn(attribs, key)) {
