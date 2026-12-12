@@ -69,11 +69,14 @@ const IMPLIED_CLOSE = new Map(
   }),
 );
 
-// Character codes for the tag scanner. Whitespace is space or tab through
-// carriage return except vertical tab. A name ends there, at "/" or ">",
+// In tags and attributes, whitespace is space or tab through carriage
+// return except vertical tab. A tag name ends there, at "/" or ">",
 // or at the end of the input (charCodeAt returns NaN).
+const SLASH = 47;
+const GT = 62;
+const EQ = 61;
 const isSpace = (c) => c == 32 || (c >= 9 && c <= 13 && c != 11);
-const isNameChar = (c) => c >= 0 && c != 47 && c != 62 && !isSpace(c);
+const isNameChar = (c) => c >= 0 && c != SLASH && c != GT && !isSpace(c);
 // Setting bit 5 maps ASCII uppercase letters to lowercase.
 const isLetter = (c) => (c | 32) >= 97 && (c | 32) <= 122;
 
@@ -92,14 +95,6 @@ const OTHER_TOKENS = [false, true].map((xmlMode) => {
   );
 });
 
-// Whitespace and slashes (group 1), then an optional attribute (2 name,
-// 3-5 value in double quotes, in single quotes or unquoted). This always
-// matches. Without a name the scanner must check for ">" or stop.
-const ATTRIBUTE = htmlRegExp(
-  `([ /]*)(?:([^ />][^ />=]*)(?:[ ]*=[ ]*(?:"([^"]*)"|'([^']*)'|(?!["' ])([^ >]*))|(?![ ]*=)))?`,
-  "y",
-);
-
 const tagType = (name) =>
   name == "script" || name == "style" ? name : "tag";
 
@@ -108,7 +103,7 @@ const isTag = ({ type }) => type == "tag" || type == "script" || type == "style"
 const lowerCase = (str, enabled) => (enabled ? str.toLowerCase() : str);
 
 // In XML the directive name ends at whitespace or a slash
-const xmlDirectiveName = (value) => value.split(/[\s/]/, 1)[0];
+const xmlDirectiveName = (value) => value.match(/^[^\s/]*/)[0];
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 
@@ -175,331 +170,339 @@ const createBrowserDecoder = () => {
 // unmatched end tags take linear time in total.
 const UNCOUNTED_DEPTH = 32;
 
-// A call of Parser#end: its state and the operations on it. Each call has its
-// own, so that callbacks can start other parses, with the same Parser too.
-// Underscored properties are internal, the build shortens their names. Some
-// methods use `state` for `this`, which is shorter when minified.
-class Parse {
-  constructor(parser, handler, options) {
-    const state = this;
-    const { xmlMode, decodeEntities } = options;
-    state._parser = parser;
-    // Callbacks are optional, the handler too
-    state._handler = handler ?? {};
-    state._xmlMode = xmlMode;
-    state._lowerCaseTags = options.lowerCaseTags ?? !xmlMode;
-    state._decode =
-      typeof decodeEntities == "function"
-        ? decodeEntities
-        : decodeEntities && (xmlMode ? decodeXML : createBrowserDecoder());
-    state._stack = [];
-    state._openCounts = { __proto__: null };
-    // The foreign contexts of the ancestors of the current element's
-    // content. Its own, _foreignContext ("svg", "math", false for HTML inside
-    // those, undefined outside), is set with the first element.
-    state._foreignContexts = [];
-  }
+// Keep the state local to each call, so callbacks can start other parses,
+// including with the same Parser.
+const run = (parser, handler, options, input) => {
+  handler ??= {};
+  input ??= "";
+  const { xmlMode, decodeEntities } = options;
+  const lowerCaseTags = options.lowerCaseTags ?? !xmlMode;
+  const decode =
+    typeof decodeEntities == "function"
+      ? decodeEntities
+      : decodeEntities && (xmlMode ? decodeXML : createBrowserDecoder());
+  const { recognizeSelfClosing, recognizeCDATA } = options;
+  const lowerCaseAttributeNames = options.lowerCaseAttributeNames ?? !xmlMode;
+  const otherToken = OTHER_TOKENS[xmlMode ? 1 : 0];
 
-  _decoded(text, inAttribute) {
-    const decode = this._decode;
-    return decode && text.includes("&") ? decode(text, inAttribute) : text;
-  }
+  const stack = [];
+  // Most inputs never reach UNCOUNTED_DEPTH.
+  let openCounts;
+  // "svg" or "math" for foreign content, false for HTML inside those,
+  // undefined outside. Only save contexts starting with the first change.
+  // Even false needs a matching pop to get back to the parent context.
+  let foreignContext;
+  let foreignContexts;
 
-  _setPosition(start, end) {
-    const parser = this._parser;
+  const decoded = (text, inAttribute) =>
+    decode && text.includes("&") ? decode(text, inAttribute) : text;
+
+  const setPosition = (start, end) => {
     parser.startIndex = start;
     parser.endIndex = end;
-  }
+  };
 
-  _isOpen(name) {
-    return (
-      this._stack.at(-1) == name ||
-      this._openCounts[name] ||
-      this._stack.lastIndexOf(name, UNCOUNTED_DEPTH - 1) >= 0
-    );
-  }
+  const isOpen = (name) =>
+    openCounts?.[name] || stack.lastIndexOf(name, UNCOUNTED_DEPTH - 1) >= 0;
 
-  _pop() {
-    const state = this;
-    const name = state._stack.pop();
-    if (state._stack.length >= UNCOUNTED_DEPTH) state._openCounts[name]--;
-    state._foreignContext = state._foreignContexts.pop();
-    state._handler.onclosetag?.(name);
+  const pop = () => {
+    const name = stack.pop();
+    if (stack.length >= UNCOUNTED_DEPTH) openCounts[name]--;
+    if (foreignContext != null) foreignContext = foreignContexts.pop();
+    handler.onclosetag?.(name);
     return name;
-  }
+  };
 
   // Lowercases the name (if enabled) and, in HTML, restores the case of SVG
   // names (in SVG, or when closing an open element, which can only be in
   // <svg>) and renames <image> to <img> (outside SVG and MathML)
-  _tagName(name) {
-    const state = this;
-    const lowerCaseTags = state._lowerCaseTags;
+  const tagName = (name) => {
     name = lowerCase(name, lowerCaseTags);
-    if (state._xmlMode || !lowerCaseTags) return name;
-    const foreignContext = state._foreignContext;
+    if (xmlMode || !lowerCaseTags) return name;
     if (foreignContext != null) {
       const svgName = SVG_TAG_NAMES.get(name);
-      if (foreignContext == "svg" || (svgName && state._isOpen(svgName))) {
+      if (foreignContext == "svg" || (svgName && isOpen(svgName))) {
         return svgName ?? name;
       }
     }
     return !foreignContext && name == "image" ? "img" : name;
-  }
+  };
 
-  _closeTag(name) {
-    const state = this;
-    if (state._isOpen(name)) {
+  const closeTag = (name) => {
+    if (isOpen(name)) {
       // Close the intervening elements and the matching one.
-      while (state._pop() !== name);
-    } else if (!state._xmlMode && (name == "p" || name == "br")) {
-      state._handler.onopentag?.(name, {});
-      state._handler.onclosetag?.(name);
+      while (pop() !== name);
+    } else if (!xmlMode && (name == "p" || name == "br")) {
+      handler.onopentag?.(name, {});
+      handler.onclosetag?.(name);
     }
-  }
+  };
 
-  _comment(data) {
-    this._handler.oncomment?.(data);
-  }
+  const emitComment = (data) => {
+    handler.oncomment?.(data);
+  };
 
   // The text of the input from `start` to `end`, `raw` if it isn't decoded
-  _text(input, start, end, raw) {
+  const text = (start, end, raw) => {
     if (end > start) {
-      this._setPosition(start, end - 1);
-      const text = input.slice(start, end);
-      this._handler.ontext?.(raw ? text : this._decoded(text, false));
+      setPosition(start, end - 1);
+      const data = input.slice(start, end);
+      handler.ontext?.(raw ? data : decoded(data, false));
     }
-  }
+  };
 
-  _run(input, options) {
-    const state = this;
-    const handler = state._handler;
-    const xmlMode = state._xmlMode;
-    const lowerCaseTags = state._lowerCaseTags;
-    const { recognizeSelfClosing, recognizeCDATA } = options;
-    const lowerCaseAttributeNames = options.lowerCaseAttributeNames ?? !xmlMode;
-    const stack = state._stack;
-    const OTHER_TOKEN = OTHER_TOKENS[xmlMode ? 1 : 0];
+  // The start of the text not emitted yet
+  let index = 0;
+  // When set, the next end tag closes the current element whatever its case.
+  let textOnly;
 
-    // The start of the text not emitted yet
-    let index = 0;
-    // The element whose text ends at the next end tag, which closes it
-    // whatever the case of the names
-    let textOnlyElement;
-
-    for (;;) {
-      // Scan tag names directly to avoid allocating a match array per tag.
-      // A "<" that starts no token stays in the pending text.
-      let start = index;
-      let other;
-      let closing;
-      let tag;
-      let end;
-      while ((start = input.indexOf("<", start)) >= 0) {
-        let from = start + 1;
-        closing = input[from] == "/";
-        if (closing) {
-          from++;
-          if (xmlMode) {
-            while (isSpace(input.charCodeAt(from))) from++;
-          }
-        }
-        // HTML requires an ASCII letter. XML also allows "!" and "?" in
-        // end tags, but after "<" they start other markup.
-        const first = input.charCodeAt(from);
+  scan: while (index < input.length) {
+    // Scan tag names directly to avoid allocating a match array per tag.
+    // A "<" that starts no token stays in the pending text.
+    let start = index;
+    let other;
+    let closing;
+    let tag;
+    let end;
+    while ((start = input.indexOf("<", start)) >= 0) {
+      let from = start + 1;
+      closing = input.charCodeAt(from) == SLASH;
+      if (closing) {
+        from++;
+        // An exact </name> for the current element needs no name
+        // scan, slice, case conversion or search. Leave tag unset.
+        const top = stack.at(-1);
         if (
-          xmlMode
-            ? isNameChar(first) && (closing || (first != 33 && first != 63))
-            : isLetter(first)
+          top &&
+          input.charCodeAt(from + top.length) == GT &&
+          input.startsWith(top, from)
         ) {
-          end = from + 1;
-          while (isNameChar(input.charCodeAt(end))) end++;
-          tag = input.slice(from, end);
+          end = from + top.length;
           break;
         }
-        OTHER_TOKEN.lastIndex = start;
-        if ((other = OTHER_TOKEN.exec(input))) {
-          end = OTHER_TOKEN.lastIndex;
-          break;
+        if (xmlMode) {
+          while (isSpace(input.charCodeAt(from))) from++;
         }
-        start++;
       }
-      if (start < 0) {
-        state._text(input, index, input.length);
+      // HTML requires an ASCII letter. XML also allows "!" and "?" in
+      // end tags, but after "<" they start other markup.
+      const first = input.charCodeAt(from);
+      if (
+        xmlMode
+          ? isNameChar(first) && (closing || (first != 33 && first != 63))
+          : isLetter(first)
+      ) {
+        end = from + 1;
+        while (isNameChar(input.charCodeAt(end))) end++;
+        tag = input.slice(from, end);
         break;
       }
-      state._text(input, index, start);
-      index = end;
+      otherToken.lastIndex = start;
+      if ((other = otherToken.exec(input))) {
+        end = otherToken.lastIndex;
+        break;
+      }
+      start++;
+    }
+    if (start < 0) {
+      text(index, input.length);
+      break;
+    }
+    text(index, start);
+    index = end;
 
-      if (other) {
-        state._setPosition(start, index - 1);
-        // Read the groups directly. Array patterns allocate an iterator.
-        const {
-          1: bogusEndTag,
-          2: comment,
-          3: commentEnd,
-          4: cdata,
-          5: cdataEnd,
-          6: declaration,
-          7: declarationEnd,
-          8: instruction,
-          9: instructionEnd,
-        } = other;
+    if (other) {
+      setPosition(start, index - 1);
+      // Read the groups directly. Array patterns allocate an iterator.
+      const {
+        1: bogusEndTag,
+        2: comment,
+        3: commentEnd,
+        4: cdata,
+        5: cdataEnd,
+        6: declaration,
+        7: declarationEnd,
+        8: instruction,
+        9: instructionEnd,
+      } = other;
 
-        if (comment != null) {
-          // A partial "--!>" at the end of the input isn't part of an HTML
-          // comment
-          state._comment(
-            commentEnd || xmlMode ? comment : comment.replace(/-(-!?)?$/, ""),
-          );
-        } else if (cdata != null) {
-          if (xmlMode || (cdataEnd && recognizeCDATA)) {
-            if (cdataEnd || cdata) {
-              handler.oncdatastart?.();
-              // The text is after "<![CDATA["
-              state._setPosition(start + 9, start + 8 + cdata.length);
-              handler.ontext?.(cdata);
-              state._setPosition(start, index - 1);
-              handler.oncdataend?.();
-            }
-          } else if (cdataEnd && state._foreignContext) {
+      if (comment != null) {
+        // A partial "--!>" at the end of the input isn't part of an HTML
+        // comment
+        emitComment(
+          commentEnd || xmlMode ? comment : comment.replace(/-(-!?)?$/, ""),
+        );
+      } else if (cdata != null) {
+        if (xmlMode || (cdataEnd && recognizeCDATA)) {
+          if (cdataEnd || cdata) {
+            handler.oncdatastart?.();
+            // The text is after "<![CDATA["
+            setPosition(start + 9, start + 8 + cdata.length);
             handler.ontext?.(cdata);
-          } else {
-            state._comment(`[CDATA[${cdata}${cdataEnd && "]]"}`);
+            setPosition(start, index - 1);
+            handler.oncdataend?.();
           }
-        } else if (bogusEndTag != null) {
-          // "</>" is ignored
-          if (bogusEndTag) state._comment(bogusEndTag);
-        } else if (instruction != null) {
-          if (!xmlMode) {
-            state._comment(`?${instruction}`);
-          } else if (instructionEnd) {
-            // Unlike in htmlparser2, the data ends with "?", so that it's
-            // serialized back as it was
-            handler.onprocessinginstruction?.(
-              "?" + lowerCase(xmlDirectiveName(instruction), lowerCaseTags),
-              `?${instruction}?`,
-            );
-          }
-        } else if (!xmlMode && !/^doctype/i.test(declaration)) {
-          // A declaration: in HTML, anything but DOCTYPE is a comment
-          state._comment(declaration);
-        } else if (declarationEnd) {
-          // In HTML the name is the first seven letters ("doctype")
+        } else if (cdataEnd && foreignContext) {
+          handler.ontext?.(cdata);
+        } else {
+          emitComment(`[CDATA[${cdata}${cdataEnd && "]]"}`);
+        }
+      } else if (bogusEndTag != null) {
+        // "</>" is ignored
+        if (bogusEndTag) emitComment(bogusEndTag);
+      } else if (instruction != null) {
+        if (!xmlMode) {
+          emitComment(`?${instruction}`);
+        } else if (instructionEnd) {
+          // Unlike in htmlparser2, the data ends with "?", so that it's
+          // serialized back as it was
           handler.onprocessinginstruction?.(
-            "!" +
-              lowerCase(
-                xmlMode ? xmlDirectiveName(declaration) : declaration.slice(0, 7),
-                lowerCaseTags,
-              ),
-            "!" + declaration,
+            "?" + lowerCase(xmlDirectiveName(instruction), lowerCaseTags),
+            `?${instruction}?`,
           );
         }
-        continue;
+      } else if (!xmlMode && !/^doctype/i.test(declaration)) {
+        // A declaration: in HTML, anything but DOCTYPE is a comment
+        emitComment(declaration);
+      } else if (declarationEnd) {
+        // In HTML the name is the first seven letters ("doctype")
+        handler.onprocessinginstruction?.(
+          "!" +
+            lowerCase(
+              xmlMode ? xmlDirectiveName(declaration) : declaration.slice(0, 7),
+              lowerCaseTags,
+            ),
+          "!" + declaration,
+        );
       }
-
-      if (closing) {
-        const close = input.indexOf(">", index);
-        if (close < 0) break;
-        index = close + 1;
-        state._setPosition(start, close);
-        state._closeTag(textOnlyElement ?? state._tagName(tag));
-        textOnlyElement = null;
-        continue;
-      }
-
-      state._setPosition(start, index - 1);
-      const name = state._tagName(tag);
-      const attribs = {};
-      let beforeEnd = "";
-      while (input[index] != ">") {
-        ATTRIBUTE.lastIndex = index;
-        const attribute = ATTRIBUTE.exec(input);
-        index = ATTRIBUTE.lastIndex;
-        const {
-          1: before,
-          2: rawKey,
-          3: doubleQuoted,
-          4: singleQuoted,
-          5: unquoted,
-        } = attribute;
-        if (!rawKey) {
-          beforeEnd = before;
-          break;
-        }
-        const key = lowerCase(rawKey, lowerCaseAttributeNames);
-        if (!Object.hasOwn(attribs, key)) {
-          attribs[key] = state._decoded(
-            doubleQuoted ?? singleQuoted ?? unquoted ?? "",
-            true,
-          );
-        }
-      }
-      // Drop an unterminated tag at the end of the input.
-      if (input[index] != ">") break;
-      index++;
-
-      if (!xmlMode) {
-        // A <form> in another one is ignored
-        if (name == "form" && state._isOpen(name)) continue;
-        // Elements closed implicitly by this tag end right before it
-        state._setPosition(start, start - 1);
-        while (IMPLIED_CLOSE.get(name)?.has(stack.at(-1))) state._pop();
-      }
-      state._setPosition(start, index - 1);
-
-      // The element's own context determines whether the slash closes it
-      // (e.g. <svg/>). Elements closed immediately never need a stack entry.
-      const context = FOREIGN_CONTEXTS.get(name) ?? state._foreignContext;
-      handler.onopentag?.(name, attribs);
-      if (
-        (!xmlMode && VOID_ELEMENTS.has(name)) ||
-        (beforeEnd.includes("/") && (xmlMode || recognizeSelfClosing || context))
-      ) {
-        handler.onclosetag?.(name);
-        continue;
-      }
-
-      // The parent's context determines how to parse the text (e.g. <title>
-      // inside <svg> contains markup even though it switches back to HTML).
-      const textOnly =
-        !xmlMode &&
-        !state._foreignContext &&
-        TEXT_ONLY.get(lowerCase(name, !lowerCaseTags));
-      if (stack.push(name) > UNCOUNTED_DEPTH) {
-        const counts = state._openCounts;
-        counts[name] = (counts[name] | 0) + 1;
-      }
-      state._foreignContexts.push(state._foreignContext);
-      state._foreignContext = context;
-
-      if (textOnly) {
-        let textEnd = input.length;
-        const endTagRegExp = textOnly._end;
-        if (endTagRegExp) {
-          endTagRegExp.lastIndex = index;
-          textEnd = endTagRegExp.exec(input)?.index ?? textEnd;
-        }
-        state._text(input, index, textEnd, textOnly._raw);
-        index = textEnd;
-        textOnlyElement = name;
-      }
+      continue;
     }
 
-    // Elements still open end at the end of the input
-    state._setPosition(input.length, input.length - 1);
-    while (stack.length) state._pop();
-    handler.onend?.();
+    if (closing) {
+      const close = tag ? input.indexOf(">", index) : index;
+      if (close < 0) break;
+      index = close + 1;
+      setPosition(start, close);
+      if (!tag || textOnly) pop();
+      else closeTag(tagName(tag));
+      textOnly = null;
+      continue;
+    }
+
+    setPosition(start, index - 1);
+    const name = tagName(tag);
+    const attribs = {};
+    let slash = false;
+    let firstAttribute = true;
+    // Scan attributes without allocating a regexp match for each one.
+    // Drop the whole tag if it ends before ">" or a closing quote.
+    let c;
+    while ((c = input.charCodeAt(index)) != GT) {
+      if (index >= input.length) break scan;
+      if (c == SLASH || isSpace(c)) {
+        if (c == SLASH) slash = true;
+        index++;
+        continue;
+      }
+      // Only a slash after the last attribute can close the element.
+      // The first character of a name may itself be "=".
+      slash = false;
+      let from = index++;
+      while (isNameChar((c = input.charCodeAt(index))) && c != EQ) index++;
+      const key = lowerCase(input.slice(from, index), lowerCaseAttributeNames);
+      while (isSpace(c)) c = input.charCodeAt(++index);
+      let value = "";
+      if (c == EQ) {
+        do {
+          c = input.charCodeAt(++index);
+        } while (isSpace(c));
+        if (c == 34 || c == 39) {
+          // Double or single quotes
+          const quote = input[index];
+          from = ++index;
+          index = input.indexOf(quote, from);
+          if (index < 0) break scan;
+          value = input.slice(from, index++);
+        } else {
+          // An unquoted value includes slashes, even before ">".
+          from = index;
+          while (index < input.length && c != GT && !isSpace(c)) {
+            c = input.charCodeAt(++index);
+          }
+          value = input.slice(from, index);
+        }
+      }
+      // The first occurrence wins. A new tag has no keys to check yet.
+      if (firstAttribute || !Object.hasOwn(attribs, key)) {
+        attribs[key] = decoded(value, true);
+      }
+      firstAttribute = false;
+    }
+    index++;
+
+    if (!xmlMode && stack.length) {
+      // A <form> in another one is ignored
+      if (name == "form" && isOpen(name)) continue;
+      // Elements closed implicitly by this tag end right before it
+      setPosition(start, start - 1);
+      const closes = IMPLIED_CLOSE.get(name);
+      while (closes?.has(stack.at(-1))) pop();
+    }
+    setPosition(start, index - 1);
+
+    // The element's own context determines whether the slash closes it
+    // (e.g. <svg/>). Elements closed immediately never need a stack entry.
+    const isVoid = !xmlMode && VOID_ELEMENTS.has(name);
+    const context =
+      xmlMode || isVoid
+        ? undefined
+        : (FOREIGN_CONTEXTS.get(name) ?? foreignContext);
+    handler.onopentag?.(name, attribs);
+    if (isVoid || (slash && (xmlMode || recognizeSelfClosing || context))) {
+      handler.onclosetag?.(name);
+      continue;
+    }
+
+    // The parent's context determines how to parse the text (e.g. <title>
+    // inside <svg> contains markup even though it switches back to HTML).
+    textOnly =
+      !xmlMode &&
+      !foreignContext &&
+      TEXT_ONLY.get(lowerCase(name, !lowerCaseTags));
+    if (stack.push(name) > UNCOUNTED_DEPTH) {
+      openCounts ??= { __proto__: null };
+      openCounts[name] = (openCounts[name] | 0) + 1;
+    }
+    if (context != null) {
+      (foreignContexts ??= []).push(foreignContext);
+      foreignContext = context;
+    }
+
+    if (textOnly) {
+      let textEnd = input.length;
+      const endTagRegExp = textOnly._end;
+      if (endTagRegExp) {
+        endTagRegExp.lastIndex = index;
+        textEnd = endTagRegExp.exec(input)?.index ?? textEnd;
+      }
+      text(index, textEnd, textOnly._raw);
+      index = textEnd;
+    }
   }
-}
+
+  // Elements still open end at the end of the input
+  setPosition(input.length, input.length - 1);
+  while (stack.length) pop();
+  handler.onend?.();
+};
 
 function Parser(handler, options = {}) {
   this.startIndex = this.endIndex = 0;
   // null too, which htmlparser2-20kb accepted (unofficially: not in the types)
-  this.end = (input) =>
-    new Parse(this, handler, options)._run(input ?? "", options);
+  this.end = (input) => run(this, handler, options, input);
 }
 
-// Nodes are created with all their properties, so that they share shapes
+// Create common nodes with all their properties so that they share shapes
 // (except for the indices added with withStartIndices and withEndIndices)
 const elementNode = (type, name, attribs, children) => ({
   type,
@@ -519,105 +522,108 @@ const dataNode = (type, data) => ({
   next: null,
 });
 
-// The handler of the parse in `parse`, which builds the DOM. It's also where
-// the parse writes the positions.
-class DomBuilder {
-  constructor(options) {
-    const builder = this;
-    builder.startIndex = builder.endIndex = 0;
-    builder._xmlMode = options.xmlMode;
-    builder._normalizeWhitespace = options.normalizeWhitespace;
-    builder._withStartIndices = options.withStartIndices;
-    builder._withEndIndices = options.withEndIndices;
-    builder._dom = [];
-    // The element whose content is being parsed, null at the top
-    builder._current = null;
-    // Parse skips missing callbacks, so ontext joins the surrounding text
-    if (options.removeComments) builder.oncomment = null;
-    if (options.removeDirectives) builder.onprocessinginstruction = null;
-  }
-
-  _add(node) {
-    const builder = this;
-    const parent = builder._current;
-    const siblings = parent?.children ?? builder._dom;
-    const prev = siblings.at(-1) ?? null;
-    node.parent = parent;
-    node.prev = prev;
-    if (prev) prev.next = node;
-    if (builder._withStartIndices) node.startIndex = builder.startIndex;
-    if (builder._withEndIndices) node.endIndex = builder.endIndex;
-    siblings.push(node);
+// The DOM builder shares its callbacks across parses. Underscored
+// properties are internal, the build shortens their names.
+const addNode = (builder, node) => {
+  const parent = builder._current;
+  const prev = builder._prev;
+  link(node, parent, prev, null);
+  if (builder._withStartIndices) node.startIndex = builder.startIndex;
+  if (builder._withEndIndices) node.endIndex = builder.endIndex;
+  // Many elements have just one child. Start with a one-element array
+  // to avoid the extra capacity reserved by the first push.
+  if (parent && !prev) parent.children = [node];
+  else (parent?.children ?? builder._dom).push(node);
+  if (node.children) {
     // An element or CDATA section is open now
-    if (node.children) builder._current = node;
+    builder._current = node;
+    builder._prev = null;
+  } else {
+    builder._prev = node;
   }
+};
 
-  onopentag(name, attribs) {
-    this._add(
-      elementNode(this._xmlMode ? "tag" : tagType(name), name, attribs, []),
-    );
+function onopentag(name, attribs) {
+  addNode(
+    this,
+    elementNode(this._xmlMode ? "tag" : tagType(name), name, attribs, []),
+  );
+}
+
+function onclosetag() {
+  const element = this._current;
+  if (this._withEndIndices) element.endIndex = this.endIndex;
+  this._current = element.parent;
+  this._prev = element;
+}
+
+function oncdatastart() {
+  addNode(this, { type: "cdata", children: [] });
+}
+
+function ontext(data) {
+  const builder = this;
+  const prev = builder._prev;
+  const append = prev?.type == "text";
+  // Only the new text is normalized, and the existing text isn't even
+  // read, so that appending many pieces takes linear time. Whether the
+  // last text node ends with a space is remembered.
+  if (builder._normalizeWhitespace) {
+    data = data.replace(/\s+/g, " ");
+    if (append && builder._endsWithSpace && data[0] == " ")
+      data = data.slice(1);
+    if (data || !append) builder._endsWithSpace = data.at(-1) == " ";
   }
-
-  onclosetag() {
-    const element = this._current;
-    if (this._withEndIndices) element.endIndex = this.endIndex;
-    this._current = element.parent;
-  }
-
-  oncdatastart() {
-    this._add({
-      type: "cdata",
-      children: [],
-      parent: null,
-      prev: null,
-      next: null,
-    });
-  }
-
-  oncdataend() {
-    this.onclosetag();
-  }
-
-  ontext(data) {
-    const builder = this;
-    const prev = (builder._current?.children ?? builder._dom).at(-1);
-    const append = prev?.type == "text";
-    // Only the new text is normalized, and the existing text isn't even
-    // read, so that appending many pieces takes linear time. Whether the
-    // last text node ends with a space is remembered.
-    if (builder._normalizeWhitespace) {
-      data = data.replace(/\s+/g, " ");
-      if (append && builder._endsWithSpace && data[0] == " ") data = data.slice(1);
-      if (data || !append) builder._endsWithSpace = data.at(-1) == " ";
-    }
-    if (append) {
-      prev.data += data;
-      if (builder._withEndIndices) prev.endIndex = builder.endIndex;
-    } else {
-      builder._add(dataNode("text", data));
-    }
-  }
-
-  oncomment(data) {
-    this._add(dataNode("comment", data));
-  }
-
-  onprocessinginstruction(name, data) {
-    this._add({
-      type: "directive",
-      name,
-      data,
-      parent: null,
-      prev: null,
-      next: null,
-    });
+  if (append) {
+    prev.data += data;
+    if (builder._withEndIndices) prev.endIndex = builder.endIndex;
+  } else {
+    addNode(builder, dataNode("text", data));
   }
 }
 
-// null too, like Parser#end
-const parse = (markup, options = {}) => {
-  const builder = new DomBuilder(options);
-  new Parse(builder, builder, options)._run(markup ?? "", options);
+function oncomment(data) {
+  addNode(this, dataNode("comment", data));
+}
+
+function onprocessinginstruction(name, data) {
+  addNode(this, { type: "directive", name, data });
+}
+
+const DEFAULT_OPTIONS = {};
+const parse = (markup, options = DEFAULT_OPTIONS) => {
+  // Plain text with default options needs no parser state. Check the first
+  // character before searching, as most markup starts with a tag.
+  if (
+    options === DEFAULT_OPTIONS &&
+    markup?.[0] != "<" &&
+    !markup?.includes("<")
+  ) {
+    return markup ? [dataNode("text", markup)] : [];
+  }
+  const builder = {
+    startIndex: 0,
+    endIndex: 0,
+    _dom: [],
+    // The current parent and its last child, both null initially.
+    _current: null,
+    _prev: null,
+    _xmlMode: options.xmlMode,
+    _normalizeWhitespace: options.normalizeWhitespace,
+    _withStartIndices: options.withStartIndices,
+    _withEndIndices: options.withEndIndices,
+    onopentag,
+    onclosetag,
+    oncdatastart,
+    oncdataend: onclosetag,
+    ontext,
+    // Skipping these callbacks lets ontext join the surrounding text.
+    oncomment: options.removeComments ? null : oncomment,
+    onprocessinginstruction: options.removeDirectives
+      ? null
+      : onprocessinginstruction,
+  };
+  run(builder, builder, options, markup);
   return builder._dom;
 };
 

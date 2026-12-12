@@ -111,6 +111,11 @@ describe("end tags", () => {
     );
   });
 
+  test("an end tag must match the whole name of the current element", () => {
+    assert.equal(roundTrip("<ab><a>x</ab>y"), "<ab><a>x</a></ab>y");
+    assert.equal(roundTrip("<a>x</ab>y</a>z"), "<a>xy</a>z");
+  });
+
   test("close the nearest matching ancestor across deep nesting", () => {
     const open = "<div>".repeat(80);
     const close = "</div>".repeat(80);
@@ -289,6 +294,15 @@ describe("void and self-closing elements", () => {
     assert.equal(
       roundTrip("<a href=/x/>b", { recognizeSelfClosing: true }),
       '<a href="/x/">b</a>',
+    );
+  });
+
+  test("only a slash after the last attribute closes the tag", () => {
+    assert.equal(
+      roundTrip(`<x /a="1>2"b / c=3>t</x><y d='4' / \t>u`, {
+        recognizeSelfClosing: true,
+      }),
+      '<x a="1>2" b c="3">t</x><y d="4"></y>u',
     );
   });
 });
@@ -620,6 +634,34 @@ test("null and undefined markup are parsed as empty", () => {
     assert.deepEqual(parse(markup), []);
     assert.deepEqual(events(markup), [["end"]]);
   }
+});
+
+test("short plain text stays intact unless options change it", () => {
+  const input = "a  &amp; b";
+  assert.deepEqual(tree(parse(input)), [["text", input]]);
+  const [node] = parse(input, {
+    normalizeWhitespace: true,
+    decodeEntities: decodeAmp,
+    withStartIndices: true,
+    withEndIndices: true,
+  });
+  assert.equal(node.data, "a & b");
+  assert.deepEqual([node.startIndex, node.endIndex], [0, input.length - 1]);
+});
+
+test("closing a child restores the previous sibling at each level", () => {
+  const [p, tail] = parse("<p>a<b>b</b>c</p>d");
+  const [a, b, c] = p.children;
+  assert.equal(a.next, b);
+  assert.equal(b.prev, a);
+  assert.equal(b.children[0].parent, b);
+  assert.equal(b.children[0].prev, null);
+  assert.equal(b.next, c);
+  assert.equal(c.prev, b);
+  assert.equal(c.parent, p);
+  assert.equal(p.next, tail);
+  assert.equal(tail.prev, p);
+  assert.equal(tail.parent, null);
 });
 
 describe("decodeEntities", () => {
