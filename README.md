@@ -168,3 +168,7 @@ The current `htmlparser2` on Bundlephobia: https://bundlephobia.com/result?p=htm
 - `yarn fuzz`: runs the fuzzers against the built files, which report the smallest inputs that fail:
   - `node fuzz/round-trip.js [inputs] [seed]`: markup parsed, serialized and parsed again must give the same DOM
   - `node fuzz/htmlparser2.js [inputs] [seed]`: markup must give the same DOM as with `htmlparser2` 12, except for the [differences](#differences-from-htmlparser2-12)
+
+## Releases
+
+Update the version in `dist/package.json` and the changelog, then commit the changes. Push a new tag of the form `vMAJOR.MINOR.PATCH` matching that version. The [publish workflow](https://github.com/thorn0/htmlparser2-lite/blob/master/.github/workflows/publish.yml) runs `yarn build` and publishes the tested `dist/` directory via [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/).
