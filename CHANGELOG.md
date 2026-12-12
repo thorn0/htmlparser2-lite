@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1
+
+- Faster parsing of HTML and XML, including short snippets. The parser scans tag and attribute names directly, skips repeated work for matching end tags and allocates less memory for shallow documents.
+
 ## 2.2.0
 
 - `parse` has a new option, `removeDirectives`, which saves memory by leaving directives out of the DOM. The text on both sides of each one becomes one text node.
