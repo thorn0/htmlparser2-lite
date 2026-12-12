@@ -1,37 +1,44 @@
+const words = (names) => names.split(" ");
 const VOID_ELEMENTS = new Set(
-  "area base basefont br col command embed frame hr img input isindex keygen link meta param source track wbr".split(
-    " ",
+  words(
+    "area base basefont br col command embed frame hr img input isindex keygen link meta param source track wbr",
   ),
 );
 // "svg" and "math" for the elements whose content is SVG and MathML, false
 // for the elements in those whose content is HTML
 const FOREIGN_CONTEXTS = new Map(
-  "svg math mi mo mn ms mtext annotation-xml foreignObject desc title"
-    .split(" ")
-    .map((name, i) => [name, i < 2 && name]),
+  words("svg math mi mo mn ms mtext annotation-xml foreignObject desc title").map(
+    (name, i) => [name, i < 2 && name],
+  ),
 );
 
 // The case of SVG tag names, which are lowercased with the other ones
 const SVG_TAG_NAMES = new Map(
-  (
+  words(
     "altGlyph altGlyphDef altGlyphItem animateColor animateMotion animateTransform clipPath foreignObject glyphRef linearGradient radialGradient textPath" +
-    " Blend ColorMatrix ComponentTransfer Composite ConvolveMatrix DiffuseLighting DisplacementMap DistantLight DropShadow Flood FuncA FuncB FuncG FuncR GaussianBlur Image Merge MergeNode Morphology Offset PointLight SpecularLighting SpotLight Tile Turbulence".replaceAll(
-      " ",
-      " fe",
-    )
-  )
-    .split(" ")
-    .map((name) => [name.toLowerCase(), name]),
+      " Blend ColorMatrix ComponentTransfer Composite ConvolveMatrix DiffuseLighting DisplacementMap DistantLight DropShadow Flood FuncA FuncB FuncG FuncR GaussianBlur Image Merge MergeNode Morphology Offset PointLight SpecularLighting SpotLight Tile Turbulence".replaceAll(
+        " ",
+        " fe",
+      ),
+  ).map((name) => [name.toLowerCase(), name]),
 );
 
-// The content of these elements is text in HTML (outside SVG and MathML), till
-// their end tag: 1 for RCDATA, 2 for raw text, which isn't decoded when
-// parsing nor escaped when serializing, 3 for raw text till the end of the
-// input. Names are compared lowercased.
+// Only ASCII whitespace separates names in markup. A space inside a
+// character class in these expressions stands for all five characters.
+const htmlRegExp = (source, flags) =>
+  RegExp(source.replaceAll(" ", "\t\n\f\r "), flags);
+
+// These elements contain only text in HTML, outside SVG and MathML.
+// The first two allow character references. The rest have raw text, which
+// isn't decoded when parsing or escaped when serializing. The last one,
+// plaintext, consumes the rest of the input.
 const TEXT_ONLY = new Map(
-  "title textarea script style xmp iframe noembed noframes plaintext"
-    .split(" ")
-    .map((name, i) => [name, i < 2 ? 1 : i < 8 ? 2 : 3]),
+  words("title textarea script style xmp iframe noembed noframes plaintext").map(
+    (name, i) => [
+      name,
+      { _raw: i >= 2, _end: i < 8 && htmlRegExp(`</${name}[ />]`, "gi") },
+    ],
+  ),
 );
 
 // Opening an element implicitly closes the current element if it's one of
@@ -56,63 +63,41 @@ const IMPLIED_CLOSE = new Map(
     "thead tbody tfoot/tr td th",
   ].flatMap((rule) => {
     const [both, closed, opened] = rule.split("/");
-    const names = (only = "") => `${both} ${only}`.trim().split(" ");
+    const names = (only = "") => words(`${both} ${only}`.trim());
     const closedSet = new Set(names(closed));
     return names(opened).map((name) => [name, closedSet]);
   }),
 );
 
-// In markup, only ASCII whitespace counts as whitespace. In the regular
-// expression sources given to this, a space (always inside brackets) stands
-// for it.
-const htmlRegExp = (source, flags) =>
-  RegExp(source.replaceAll(" ", "\t\n\f\r "), flags);
+// Character codes for the tag scanner. Whitespace is space or tab through
+// carriage return except vertical tab. A name ends there, at "/" or ">",
+// or at the end of the input (charCodeAt returns NaN).
+const isSpace = (c) => c == 32 || (c >= 9 && c <= 13 && c != 11);
+const isNameChar = (c) => c >= 0 && c != 47 && c != 62 && !isSpace(c);
+// Setting bit 5 maps ASCII uppercase letters to lowercase.
+const isLetter = (c) => (c | 32) >= 97 && (c | 32) <= 122;
 
-// The regular expressions below are shared by all parses: their lastIndex is
-// set right before each use and read right after, before any callback, which
-// can start another parse.
+// Parses share the regular expressions. Set lastIndex immediately before
+// use and read it before any callback, which can start another parse.
 
-// The tokens in HTML and in XML, with two regular expressions for each, so
-// that the most common tokens get small results. Tag names start with a
-// letter in HTML, and with almost anything in XML (in start tags, not with "!"
-// and "?", which start other markup).
-//
-// The first one finds the start and end tags, and the places where other
-// tokens can be: "<" followed by "!", "?" or "/". Groups: 1 start tag name, 2
-// what's before ">" if the tag ends right after its name (then the attribute
-// regex isn't needed), 3 end tag name.
-//
-// The second one matches the other tokens there. Groups (the end groups are ""
-// at the end of the input): 1 bogus comment after "</" (HTML), 2 comment, 3
-// its end ("-?>" right after "<!--" in HTML), 4 CDATA, 5 its end, 6 after
-// "<!", 7 its end, 8 after "<?", 9 its end (XML). The first group of each
-// alternative is always there.
-const TOKENS = [false, true].map((xmlMode) => {
+// Tokens other than tags. The end groups are "" at the end of the input.
+// Groups: 1 bogus comment after "</" (HTML), 2 comment, 3 its end ("-?>"
+// right after "<!--" in HTML), 4 CDATA, 5 its end, 6 after "<!", 7 its
+// end, 8 after "<?", 9 its end (XML).
+const OTHER_TOKENS = [false, true].map((xmlMode) => {
   const htmlOnly = xmlMode ? "(?!)" : "";
-  return [
-    htmlRegExp(
-      `<(?:(${xmlMode ? "[^ />!?]" : "[a-zA-Z]"}[^ />]*)(?:([ /]*)>)?|/${xmlMode ? "[ ]*" : ""}(${xmlMode ? "[^ />]" : "[a-zA-Z]"}[^ />]*)[^>]*>?|(?=[!?/]))`,
-      "g",
-    ),
-    htmlRegExp(
-      `<(?:${htmlOnly}/(?=[^])([^>]*)>?|!--(.*?)(--!?>|${htmlOnly}(?<=!--)-?>|$)|!\\[CDATA\\[(.*?)(]]>|$)|!(${xmlMode ? "-?>?" : ""}[^>]*)(>?)|\\?${xmlMode ? "(.*?)(\\?>|$)" : "([^>]*)()>?"})`,
-      "ys",
-    ),
-  ];
+  return htmlRegExp(
+    `<(?:${htmlOnly}/(?=[^])([^>]*)>?|!--(.*?)(--!?>|${htmlOnly}(?<=!--)-?>|$)|!\\[CDATA\\[(.*?)(]]>|$)|!(${xmlMode ? "-?>?" : ""}[^>]*)(>?)|\\?${xmlMode ? "(.*?)(\\?>|$)" : "([^>]*)()>?"})`,
+    "ys",
+  );
 });
 
-// An attribute or the end of a start tag. Groups: 1 what's before ">" at the
-// end, 2 name, 3-5 value (in double quotes, in single quotes, unquoted), 6
-// what's before ">" if the tag ends right after the attribute.
+// Whitespace and slashes (group 1), then an optional attribute (2 name,
+// 3-5 value in double quotes, in single quotes or unquoted). This always
+// matches. Without a name the scanner must check for ">" or stop.
 const ATTRIBUTE = htmlRegExp(
-  `([ /]*)(?:>|([^ />][^ />=]*)(?:[ ]*=[ ]*(?:"([^"]*)"|'([^']*)'|(?!["' ])([^ >]*))|(?![ ]*=))(?:([ /]*)>)?)`,
+  `([ /]*)(?:([^ />][^ />=]*)(?:[ ]*=[ ]*(?:"([^"]*)"|'([^']*)'|(?!["' ])([^ >]*))|(?![ ]*=)))?`,
   "y",
-);
-
-// The end tags of the elements with text content (unused for <plaintext>,
-// which has none)
-const TEXT_END_TAGS = new Map(
-  [...TEXT_ONLY.keys()].map((name) => [name, htmlRegExp(`</${name}[ />]`, "gi")]),
 );
 
 const tagType = (name) =>
@@ -185,6 +170,11 @@ const createBrowserDecoder = () => {
     );
 };
 
+// For the first few levels, a bounded search costs less than maintaining
+// counts for every tag. Count deeper elements so that even repeated
+// unmatched end tags take linear time in total.
+const UNCOUNTED_DEPTH = 32;
+
 // A call of Parser#end: its state and the operations on it. Each call has its
 // own, so that callbacks can start other parses, with the same Parser too.
 // Underscored properties are internal, the build shortens their names. Some
@@ -203,8 +193,6 @@ class Parse {
         ? decodeEntities
         : decodeEntities && (xmlMode ? decodeXML : createBrowserDecoder());
     state._stack = [];
-    // Counts by name tell us whether an end tag has a match before we pop
-    // any elements off the stack.
     state._openCounts = { __proto__: null };
     // The foreign contexts of the ancestors of the current element's
     // content. Its own, _foreignContext ("svg", "math", false for HTML inside
@@ -223,10 +211,18 @@ class Parse {
     parser.endIndex = end;
   }
 
+  _isOpen(name) {
+    return (
+      this._stack.at(-1) == name ||
+      this._openCounts[name] ||
+      this._stack.lastIndexOf(name, UNCOUNTED_DEPTH - 1) >= 0
+    );
+  }
+
   _pop() {
     const state = this;
     const name = state._stack.pop();
-    state._openCounts[name]--;
+    if (state._stack.length >= UNCOUNTED_DEPTH) state._openCounts[name]--;
     state._foreignContext = state._foreignContexts.pop();
     state._handler.onclosetag?.(name);
     return name;
@@ -243,40 +239,21 @@ class Parse {
     const foreignContext = state._foreignContext;
     if (foreignContext != null) {
       const svgName = SVG_TAG_NAMES.get(name);
-      if (foreignContext == "svg" || (svgName && state._openCounts[svgName])) {
+      if (foreignContext == "svg" || (svgName && state._isOpen(svgName))) {
         return svgName ?? name;
       }
     }
     return !foreignContext && name == "image" ? "img" : name;
   }
 
-  _openTag(name, attribs) {
-    const state = this;
-    const isVoid = !state._xmlMode && VOID_ELEMENTS.has(name);
-    if (!isVoid) {
-      const openCounts = state._openCounts;
-      state._stack.push(name);
-      openCounts[name] = (openCounts[name] | 0) + 1;
-      state._foreignContexts.push(state._foreignContext);
-      state._foreignContext =
-        FOREIGN_CONTEXTS.get(name) ?? state._foreignContext;
-    }
-    state._handler.onopentag?.(name, attribs);
-    if (isVoid) state._handler.onclosetag?.(name);
-  }
-
-  _closeCurrentTag(name) {
-    if (this._stack.at(-1) == name) this._pop();
-  }
-
   _closeTag(name) {
     const state = this;
-    if (state._openCounts[name]) {
+    if (state._isOpen(name)) {
       // Close the intervening elements and the matching one.
       while (state._pop() !== name);
     } else if (!state._xmlMode && (name == "p" || name == "br")) {
-      state._openTag(name, {});
-      state._closeCurrentTag(name);
+      state._handler.onopentag?.(name, {});
+      state._handler.onclosetag?.(name);
     }
   }
 
@@ -301,7 +278,7 @@ class Parse {
     const { recognizeSelfClosing, recognizeCDATA } = options;
     const lowerCaseAttributeNames = options.lowerCaseAttributeNames ?? !xmlMode;
     const stack = state._stack;
-    const [TAG, OTHER_TOKEN] = TOKENS[xmlMode ? 1 : 0];
+    const OTHER_TOKEN = OTHER_TOKENS[xmlMode ? 1 : 0];
 
     // The start of the text not emitted yet
     let index = 0;
@@ -310,38 +287,52 @@ class Parse {
     let textOnlyElement;
 
     for (;;) {
-      // The next tag, or other token after "<!", "<?" or "</"
-      let match;
+      // Scan tag names directly to avoid allocating a match array per tag.
+      // A "<" that starts no token stays in the pending text.
+      let start = index;
       let other;
-      TAG.lastIndex = index;
-      while ((match = TAG.exec(input)) && !match[1] && !match[3]) {
-        OTHER_TOKEN.lastIndex = match.index;
-        if ((other = OTHER_TOKEN.exec(input))) break;
-        // Not a token, the "<" is text
-        TAG.lastIndex = match.index + 1;
-      }
-      const tokenEnd = other ? OTHER_TOKEN.lastIndex : TAG.lastIndex;
-      const start = match?.index ?? input.length;
-      state._text(input, index, start);
-      if (!match) break;
-      index = tokenEnd;
-      state._setPosition(start, index - 1);
-
-      // Object patterns read the groups directly: array patterns iterate,
-      // which allocates objects for each token
-      const { 1: startTag, 2: startTagEnd, 3: endTag } = match;
-
-      if (endTag) {
-        // Drop an unterminated end tag, it can only be at the end of the
-        // input
-        if (input[index - 1] == ">") {
-          state._closeTag(textOnlyElement ?? state._tagName(endTag));
+      let closing;
+      let tag;
+      let end;
+      while ((start = input.indexOf("<", start)) >= 0) {
+        let from = start + 1;
+        closing = input[from] == "/";
+        if (closing) {
+          from++;
+          if (xmlMode) {
+            while (isSpace(input.charCodeAt(from))) from++;
+          }
         }
-        textOnlyElement = null;
-        continue;
+        // HTML requires an ASCII letter. XML also allows "!" and "?" in
+        // end tags, but after "<" they start other markup.
+        const first = input.charCodeAt(from);
+        if (
+          xmlMode
+            ? isNameChar(first) && (closing || (first != 33 && first != 63))
+            : isLetter(first)
+        ) {
+          end = from + 1;
+          while (isNameChar(input.charCodeAt(end))) end++;
+          tag = input.slice(from, end);
+          break;
+        }
+        OTHER_TOKEN.lastIndex = start;
+        if ((other = OTHER_TOKEN.exec(input))) {
+          end = OTHER_TOKEN.lastIndex;
+          break;
+        }
+        start++;
       }
+      if (start < 0) {
+        state._text(input, index, input.length);
+        break;
+      }
+      state._text(input, index, start);
+      index = end;
 
-      if (!startTag) {
+      if (other) {
+        state._setPosition(start, index - 1);
+        // Read the groups directly. Array patterns allocate an iterator.
         const {
           1: bogusEndTag,
           2: comment,
@@ -406,19 +397,23 @@ class Parse {
         continue;
       }
 
-      const name = state._tagName(startTag);
-      // Text-only names aren't changed by _tagName, except for lowercasing
-      const textOnlyName =
-        !xmlMode && !state._foreignContext && lowerCase(name, !lowerCaseTags);
-      const textOnly = textOnlyName && TEXT_ONLY.get(textOnlyName);
-      const attribs = {};
+      if (closing) {
+        const close = input.indexOf(">", index);
+        if (close < 0) break;
+        index = close + 1;
+        state._setPosition(start, close);
+        state._closeTag(textOnlyElement ?? state._tagName(tag));
+        textOnlyElement = null;
+        continue;
+      }
 
-      // The whitespace and slashes before ">", once the tag ends
-      let beforeEnd = startTagEnd;
-      while (beforeEnd == null) {
+      state._setPosition(start, index - 1);
+      const name = state._tagName(tag);
+      const attribs = {};
+      let beforeEnd = "";
+      while (input[index] != ">") {
         ATTRIBUTE.lastIndex = index;
         const attribute = ATTRIBUTE.exec(input);
-        if (!attribute) break;
         index = ATTRIBUTE.lastIndex;
         const {
           1: before,
@@ -426,50 +421,65 @@ class Parse {
           3: doubleQuoted,
           4: singleQuoted,
           5: unquoted,
-          6: after,
         } = attribute;
-        if (rawKey) {
-          const key = lowerCase(rawKey, lowerCaseAttributeNames);
-          if (!Object.hasOwn(attribs, key)) {
-            attribs[key] = state._decoded(
-              doubleQuoted ?? singleQuoted ?? unquoted ?? "",
-              true,
-            );
-          }
+        if (!rawKey) {
+          beforeEnd = before;
+          break;
         }
-        beforeEnd = rawKey ? after : before;
+        const key = lowerCase(rawKey, lowerCaseAttributeNames);
+        if (!Object.hasOwn(attribs, key)) {
+          attribs[key] = state._decoded(
+            doubleQuoted ?? singleQuoted ?? unquoted ?? "",
+            true,
+          );
+        }
       }
-      // Unterminated tag at the end of the input, drop it
-      if (beforeEnd == null) break;
+      // Drop an unterminated tag at the end of the input.
+      if (input[index] != ">") break;
+      index++;
 
-      // A <form> in another one is ignored
-      if (!xmlMode && name == "form" && state._openCounts.form) continue;
       if (!xmlMode) {
+        // A <form> in another one is ignored
+        if (name == "form" && state._isOpen(name)) continue;
         // Elements closed implicitly by this tag end right before it
         state._setPosition(start, start - 1);
         while (IMPLIED_CLOSE.get(name)?.has(stack.at(-1))) state._pop();
       }
       state._setPosition(start, index - 1);
 
-      state._openTag(name, attribs);
-
-      // Only whitespace and slashes can be before ">", so if there is a
-      // slash, it's the last non-whitespace character. The foreign context of
-      // the element itself applies (`<svg/>` is self-closing), hence this
-      // check comes after _openTag.
+      // The element's own context determines whether the slash closes it
+      // (e.g. <svg/>). Elements closed immediately never need a stack entry.
+      const context = FOREIGN_CONTEXTS.get(name) ?? state._foreignContext;
+      handler.onopentag?.(name, attribs);
       if (
-        beforeEnd.includes("/") &&
-        (xmlMode || recognizeSelfClosing || state._foreignContext)
+        (!xmlMode && VOID_ELEMENTS.has(name)) ||
+        (beforeEnd.includes("/") && (xmlMode || recognizeSelfClosing || context))
       ) {
-        state._closeCurrentTag(name);
-      } else if (textOnly) {
+        handler.onclosetag?.(name);
+        continue;
+      }
+
+      // The parent's context determines how to parse the text (e.g. <title>
+      // inside <svg> contains markup even though it switches back to HTML).
+      const textOnly =
+        !xmlMode &&
+        !state._foreignContext &&
+        TEXT_ONLY.get(lowerCase(name, !lowerCaseTags));
+      if (stack.push(name) > UNCOUNTED_DEPTH) {
+        const counts = state._openCounts;
+        counts[name] = (counts[name] | 0) + 1;
+      }
+      state._foreignContexts.push(state._foreignContext);
+      state._foreignContext = context;
+
+      if (textOnly) {
         let textEnd = input.length;
-        if (textOnly < 3) {
-          const endTagRegExp = TEXT_END_TAGS.get(textOnlyName);
+        const endTagRegExp = textOnly._end;
+        if (endTagRegExp) {
           endTagRegExp.lastIndex = index;
           textEnd = endTagRegExp.exec(input)?.index ?? textEnd;
         }
-        state._text(input, index, textEnd, textOnly > 1);
+        state._text(input, index, textEnd, textOnly._raw);
         index = textEnd;
         textOnlyElement = name;
       }
@@ -716,7 +726,7 @@ const serialize = (dom, options = {}) => {
       output +=
         escaped != data &&
         !(mode & escapedModes) &&
-        TEXT_ONLY.get(parent?.name?.slice(0, 10).toLowerCase()) > 1
+        TEXT_ONLY.get(parent?.name?.slice(0, 10).toLowerCase())?._raw
           ? data
           : escaped;
     }

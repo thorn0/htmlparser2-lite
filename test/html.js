@@ -111,6 +111,21 @@ describe("end tags", () => {
     );
   });
 
+  test("close the nearest matching ancestor across deep nesting", () => {
+    const open = "<div>".repeat(80);
+    const close = "</div>".repeat(80);
+    assert.equal(
+      roundTrip(`<section>${open}<section><b></section>x</section>y`),
+      `<section>${open}<section><b></b></section>x${close}</section>y`,
+    );
+  });
+
+  test("only XML skips ASCII whitespace right after </", () => {
+    const markup = "<X>t</\t\n\f\r X>u";
+    assert.equal(roundTrip(markup, { xmlMode: true }), "<X>t</X>u");
+    assert.equal(roundTrip(markup), "<x>t<!--\t\n\f\r X-->u</x>");
+  });
+
   test("unmatched ones are ignored", () => {
     assert.equal(roundTrip("a</b>c"), "ac");
     assert.deepEqual(tree(parse("a</b>c")), [["text", "ac"]]);
@@ -503,6 +518,12 @@ describe("HTML inside SVG and MathML", () => {
 });
 
 describe("attributes", () => {
+  test("vertical tab and non-breaking space are part of the tag name", () => {
+    const [tag] = parse("<a\vb\u00a0c\fd>");
+    assert.equal(tag.name, "a\vb\u00a0c");
+    assert.deepEqual(tag.attribs, { d: "" });
+  });
+
   test("quoting and spacing", () => {
     assert.deepEqual(parse(`<a b = "1" c='2'd=3 e f=>`)[0].attribs, {
       b: "1",
