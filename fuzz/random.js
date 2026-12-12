@@ -10,20 +10,25 @@ const random = (seed) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
+const pick = (next, list) => list[Math.floor(next() * list.length)];
+
+const randomTokens = (next, tokens, maxLength) => {
+  const length = 1 + Math.floor(next() * maxLength);
+  return Array.from({ length }, () => pick(next, tokens));
+};
+
 // Random token sequences from the command line: [inputs] [seed]
 const inputs = (tokens, maxLength = 14) => {
   const count = Number(process.argv[2] || 20000);
   const seed = Number(process.argv[3] || Date.now() % 1e9);
   const next = random(seed);
-  const pick = (list) => list[Math.floor(next() * list.length)];
   return {
     seed,
     count,
-    pick,
+    pick: (list) => pick(next, list),
     *[Symbol.iterator]() {
       for (let i = 0; i < count; i++) {
-        const length = 1 + Math.floor(next() * maxLength);
-        yield Array.from({ length }, () => pick(tokens));
+        yield randomTokens(next, tokens, maxLength);
       }
     },
   };
@@ -32,18 +37,16 @@ const inputs = (tokens, maxLength = 14) => {
 // Removes tokens one at a time while the input still fails, except for the
 // last `keep` ones
 const shrink = (tokens, fails, keep = 0) => {
-  for (let changed = true; changed;) {
-    changed = false;
-    for (let i = 0; i < tokens.length - keep; i++) {
-      const shorter = tokens.toSpliced(i, 1);
-      if (fails(shorter)) {
-        tokens = shorter;
-        changed = true;
-        break;
-      }
+  for (let i = 0; i < tokens.length - keep; ) {
+    const shorter = tokens.toSpliced(i, 1);
+    if (fails(shorter)) {
+      tokens = shorter;
+      i = 0;
+    } else {
+      i++;
     }
   }
   return tokens;
 };
 
-module.exports = { random, inputs, shrink };
+module.exports = { random, randomTokens, inputs, shrink };

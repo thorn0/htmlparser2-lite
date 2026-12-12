@@ -204,15 +204,15 @@ module.exports = (lib) => {
       );
       actual = JSON.stringify(simplify(lib.parse(input, options), true));
     } catch (error) {
-      return `  threw ${error.stack}`;
+      return { threw: true, message: `  threw ${error.stack}` };
     }
-    return (
-      expected != actual && `  htmlparser2 ${expected}\n  lite        ${actual}`
-    );
+    if (expected != actual) {
+      return {
+        threw: false,
+        message: `  htmlparser2 ${expected}\n  lite        ${actual}`,
+      };
+    }
   };
-
-  const throws = (input, options) =>
-    difference(input, options).startsWith?.("  threw");
 
   // Removes the markup of the intended differences (see "Differences from
   // htmlparser2 12" in README.md) from the input, which both parsers then get,
@@ -230,25 +230,21 @@ module.exports = (lib) => {
     const parser = new lib.Parser(
       {
         onclosetag(name) {
-          const names = closed.get(parser.startIndex) ?? [];
-          closed.set(parser.startIndex, [...names, name]);
+          const start = parser.startIndex;
+          // null if this token closed more than one element
+          closed.set(start, closed.has(start) ? null : name);
         },
       },
       options,
     );
     parser.end(input);
     let output = input;
-    for (const [start, names] of [...closed].reverse()) {
-      const [name] = names;
+    for (const [start, name] of [...closed].reverse()) {
+      if (name == null) continue;
+      if (!RAW_TEXT.test(name) || !input.startsWith("</", start)) continue;
       const index = start + 2;
       const endName = input.slice(index, index + name.length);
-      if (
-        names.length == 1 &&
-        RAW_TEXT.test(name) &&
-        input.startsWith("</", start) &&
-        endName != name &&
-        endName.toLowerCase() == name.toLowerCase()
-      ) {
+      if (endName != name && endName.toLowerCase() == name.toLowerCase()) {
         output =
           output.slice(0, index) + name + output.slice(index + name.length);
       }
@@ -256,18 +252,14 @@ module.exports = (lib) => {
     return output;
   };
 
-  const unexpectedDifference = (input, options) =>
-    throws(input, options)
-      ? difference(input, options)
-      : difference(withoutIntended(input, options), options);
-
-  return {
-    TOKENS,
-    OPTIONS,
-    SUFFIX,
-    difference,
-    throws,
-    withoutIntended,
-    unexpectedDifference,
+  // An exception on the original input must survive normalization.
+  const compare = (input, options) => {
+    const original = difference(input, options);
+    const compared = original?.threw ? input : withoutIntended(input, options);
+    const unexpected =
+      compared == input ? original : difference(compared, options);
+    return { original, unexpected };
   };
+
+  return { TOKENS, OPTIONS, SUFFIX, difference, withoutIntended, compare };
 };

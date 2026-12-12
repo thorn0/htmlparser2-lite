@@ -1,7 +1,7 @@
 const { describe, test } = require("node:test");
 const assert = require("node:assert/strict");
 const htmlparser = require("../dist/htmlparser2-lite");
-const { random } = require("../fuzz/random.js");
+const { random, randomTokens } = require("../fuzz/random.js");
 
 const { parse, serialize, Parser } = htmlparser;
 
@@ -16,19 +16,21 @@ const tree = (nodes) =>
       : [node.type, node.name ?? node.data],
   );
 
+const CALLBACKS = [
+  "onopentag",
+  "onclosetag",
+  "ontext",
+  "oncomment",
+  "oncdatastart",
+  "oncdataend",
+  "onprocessinginstruction",
+  "onend",
+];
+
 const events = (html, options) => {
   const log = [];
   const handler = {};
-  for (const name of [
-    "onopentag",
-    "onclosetag",
-    "ontext",
-    "oncomment",
-    "oncdatastart",
-    "oncdataend",
-    "onprocessinginstruction",
-    "onend",
-  ]) {
+  for (const name of CALLBACKS) {
     handler[name] = (...args) =>
       log.push([name.slice(2), ...args.filter((arg) => arg !== undefined)]);
   }
@@ -966,10 +968,7 @@ describe("options", () => {
     const next = random(1);
     for (const options of optionSets) {
       for (let i = 0; i < 500; i++) {
-        const input = Array.from(
-          { length: 1 + Math.floor(next() * 12) },
-          () => TOKENS[Math.floor(next() * TOKENS.length)],
-        ).join("");
+        const input = randomTokens(next, TOKENS, 12).join("");
         const dom = parse(input, options);
         for (const removal of removals) {
           const filtered = { ...options, ...removal };
@@ -1047,16 +1046,7 @@ describe("Parser", () => {
   test("callbacks get exactly the arguments of the event", () => {
     const calls = [];
     const handler = {};
-    for (const name of [
-      "onopentag",
-      "onclosetag",
-      "ontext",
-      "oncomment",
-      "oncdatastart",
-      "oncdataend",
-      "onprocessinginstruction",
-      "onend",
-    ]) {
+    for (const name of CALLBACKS) {
       handler[name] = (...args) => calls.push([name, args.length]);
     }
     new Parser(handler, { xmlMode: true }).end(

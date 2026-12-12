@@ -2,6 +2,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { parse, serialize } = require("../dist/htmlparser2-lite");
+const { random, randomTokens } = require("../fuzz/random.js");
 
 const TOKENS = [
   "<", ">", "/", "</", "/>", "<!--", "-->", "--!>", "!", "?", "=", '"', "'", " ", "a", "1", "&",
@@ -52,59 +53,31 @@ const simplify = (nodes, undecoded, comment = (data) => data) =>
       children: children && simplify(children, undecoded, comment),
     }));
 
-// Each: [parse options, serialize options, options to parse the output with]
+// The third entry overrides the parse options when reading the output.
 const decoded = { decodeEntities: decode };
 const xml = { xmlMode: true };
+const decodedXML = { ...xml, decodeEntities: true };
 const PROPERTIES = {
-  html: [{}, {}, {}],
-  "html, decoded": [decoded, { decodeEntities: true }, decoded],
-  "html, recognizeSelfClosing": [
-    { recognizeSelfClosing: true },
-    {},
-    { recognizeSelfClosing: true },
-  ],
-  "html, lowerCaseTags: false": [
-    { lowerCaseTags: false },
-    {},
-    { lowerCaseTags: false },
-  ],
-  "html, recognizeCDATA": [{ recognizeCDATA: true }, {}, { recognizeCDATA: true }],
+  html: [{}, {}],
+  "html, decoded": [decoded, { decodeEntities: true }],
+  "html, recognizeSelfClosing": [{ recognizeSelfClosing: true }, {}],
+  "html, lowerCaseTags: false": [{ lowerCaseTags: false }, {}],
+  "html, recognizeCDATA": [{ recognizeCDATA: true }, {}],
   // HTML written with XML syntax and read back as HTML
   "html as xml": [{}, xml, { recognizeSelfClosing: true }],
   // A decoded HTML DOM written for an XML reader
-  "html to xml": [
-    decoded,
-    { ...xml, decodeEntities: true },
-    { ...xml, decodeEntities: true },
-  ],
-  xml: [xml, xml, xml],
-  "xml, decoded": [
-    { ...xml, decodeEntities: true },
-    { ...xml, decodeEntities: true },
-    { ...xml, decodeEntities: true },
-  ],
+  "html to xml": [decoded, decodedXML, decodedXML],
+  xml: [xml, xml],
+  "xml, decoded": [decodedXML, decodedXML],
 };
 
-// Mulberry32
-const random = (seed) => () => {
-  seed = (seed + 0x6d2b79f5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-
-for (const [property, [parseOptions, serializeOptions, again]] of Object.entries(
-  PROPERTIES,
-)) {
+for (const [property, options] of Object.entries(PROPERTIES)) {
+  const [parseOptions, serializeOptions, again = parseOptions] = options;
   test(property, () => {
     const next = random(1);
     const undecoded = !parseOptions.decodeEntities;
     for (let i = 0; i < 300; i++) {
-      const length = 1 + Math.floor(next() * 20);
-      let input = "";
-      for (let j = 0; j < length; j++) {
-        input += TOKENS[Math.floor(next() * TOKENS.length)];
-      }
+      const input = randomTokens(next, TOKENS, 20).join("");
       // In XML, "<" or "</" at the end of the input is text, which is
       // written raw before the end tag of <script> etc.
       if (parseOptions.xmlMode && /<\/?\s*$/.test(input)) continue;

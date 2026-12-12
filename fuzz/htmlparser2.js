@@ -11,15 +11,8 @@ const lib = require(
     process.env.BUNDLE || `${__dirname}/../dist/htmlparser2-lite.js`,
   ),
 );
-const {
-  TOKENS,
-  OPTIONS,
-  SUFFIX,
-  difference,
-  throws,
-  withoutIntended,
-  unexpectedDifference,
-} = require("./htmlparser2-comparison.js")(lib);
+const { TOKENS, OPTIONS, SUFFIX, difference, withoutIntended, compare } =
+  require("./htmlparser2-comparison.js")(lib);
 
 const generated = inputs(TOKENS);
 const maxFailures = Number(process.env.MAX_FAILURES) || 15;
@@ -29,17 +22,21 @@ for (const tokens of generated) {
   if (seen.size >= maxFailures) break;
   tokens.push(SUFFIX);
   const options = generated.pick(OPTIONS);
-  const input = tokens.join("");
-  if (!unexpectedDifference(input, options)) {
-    if (difference(input, options)) intended++;
+  const { original, unexpected } = compare(tokens.join(""), options);
+  if (!unexpected) {
+    if (original) intended++;
     continue;
   }
   // Errors stay errors while shrinking
-  const threw = throws(input, options);
+  const threw = original?.threw;
   const small = shrink(
     tokens,
-    (shorter) =>
-      (threw ? throws : unexpectedDifference)(shorter.join(""), options),
+    (shorter) => {
+      const input = shorter.join("");
+      return threw
+        ? difference(input, options)?.threw
+        : compare(input, options).unexpected;
+    },
     1,
   ).join("");
   const key = small + JSON.stringify(options);
@@ -49,7 +46,7 @@ for (const tokens of generated) {
   console.log(
     `${JSON.stringify(small)} ${JSON.stringify(options)}` +
       `${compared == small ? "" : `\n  compared as ${JSON.stringify(compared)}`}\n` +
-      `${unexpectedDifference(small, options)}\n`,
+      `${compare(small, options).unexpected.message}\n`,
   );
 }
 console.log(

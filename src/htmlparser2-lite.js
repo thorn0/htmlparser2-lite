@@ -203,8 +203,8 @@ class Parse {
         ? decodeEntities
         : decodeEntities && (xmlMode ? decodeXML : createBrowserDecoder());
     state._stack = [];
-    // Numbers of open elements by name, so that end tags matching no open
-    // element don't search the stack
+    // Counts by name tell us whether an end tag has a match before we pop
+    // any elements off the stack.
     state._openCounts = { __proto__: null };
     // The foreign contexts of the ancestors of the current element's
     // content. Its own, _foreignContext ("svg", "math", false for HTML inside
@@ -229,6 +229,7 @@ class Parse {
     state._openCounts[name]--;
     state._foreignContext = state._foreignContexts.pop();
     state._handler.onclosetag?.(name);
+    return name;
   }
 
   // Lowercases the name (if enabled) and, in HTML, restores the case of SVG
@@ -270,10 +271,9 @@ class Parse {
 
   _closeTag(name) {
     const state = this;
-    const stack = state._stack;
-    const index = state._openCounts[name] ? stack.lastIndexOf(name) : -1;
-    if (index >= 0) {
-      while (stack.length > index) state._pop();
+    if (state._openCounts[name]) {
+      // Close the intervening elements and the matching one.
+      while (state._pop() !== name);
     } else if (!state._xmlMode && (name == "p" || name == "br")) {
       state._openTag(name, {});
       state._closeCurrentTag(name);
@@ -305,14 +305,13 @@ class Parse {
 
     // The start of the text not emitted yet
     let index = 0;
-    let start;
-    let match;
     // The element whose text ends at the next end tag, which closes it
     // whatever the case of the names
     let textOnlyElement;
 
     for (;;) {
       // The next tag, or other token after "<!", "<?" or "</"
+      let match;
       let other;
       TAG.lastIndex = index;
       while ((match = TAG.exec(input)) && !match[1] && !match[3]) {
@@ -322,7 +321,7 @@ class Parse {
         TAG.lastIndex = match.index + 1;
       }
       const tokenEnd = other ? OTHER_TOKEN.lastIndex : TAG.lastIndex;
-      start = match?.index ?? input.length;
+      const start = match?.index ?? input.length;
       state._text(input, index, start);
       if (!match) break;
       index = tokenEnd;
@@ -409,17 +408,17 @@ class Parse {
 
       const name = state._tagName(startTag);
       // Text-only names aren't changed by _tagName, except for lowercasing
-      const textOnlyName = lowerCase(name, !lowerCaseTags);
-      const textOnly =
-        !xmlMode && !state._foreignContext && TEXT_ONLY.get(textOnlyName);
+      const textOnlyName =
+        !xmlMode && !state._foreignContext && lowerCase(name, !lowerCaseTags);
+      const textOnly = textOnlyName && TEXT_ONLY.get(textOnlyName);
       const attribs = {};
 
       // The whitespace and slashes before ">", once the tag ends
       let beforeEnd = startTagEnd;
       while (beforeEnd == null) {
         ATTRIBUTE.lastIndex = index;
-        match = ATTRIBUTE.exec(input);
-        if (!match) break;
+        const attribute = ATTRIBUTE.exec(input);
+        if (!attribute) break;
         index = ATTRIBUTE.lastIndex;
         const {
           1: before,
@@ -428,7 +427,7 @@ class Parse {
           4: singleQuoted,
           5: unquoted,
           6: after,
-        } = match;
+        } = attribute;
         if (rawKey) {
           const key = lowerCase(rawKey, lowerCaseAttributeNames);
           if (!Object.hasOwn(attribs, key)) {
@@ -458,23 +457,20 @@ class Parse {
       // slash, it's the last non-whitespace character. The foreign context of
       // the element itself applies (`<svg/>` is self-closing), hence this
       // check comes after _openTag.
-      const selfClosing = beforeEnd.includes("/");
       if (
-        selfClosing &&
+        beforeEnd.includes("/") &&
         (xmlMode || recognizeSelfClosing || state._foreignContext)
       ) {
         state._closeCurrentTag(name);
-      }
-
-      if (textOnly && !(selfClosing && recognizeSelfClosing)) {
-        start = input.length;
+      } else if (textOnly) {
+        let textEnd = input.length;
         if (textOnly < 3) {
           const endTagRegExp = TEXT_END_TAGS.get(textOnlyName);
           endTagRegExp.lastIndex = index;
-          start = endTagRegExp.exec(input)?.index ?? start;
+          textEnd = endTagRegExp.exec(input)?.index ?? textEnd;
         }
-        state._text(input, index, start, textOnly > 1);
-        index = start;
+        state._text(input, index, textEnd, textOnly > 1);
+        index = textEnd;
         textOnlyElement = name;
       }
     }
@@ -729,13 +725,17 @@ const serialize = (dom, options = {}) => {
   return output;
 };
 
-// Inserts the node between `prev` and `next`
-const insert = (node, parent, prev, next) => {
+const link = (node, parent, prev, next) => {
   node.parent = parent;
   node.prev = prev;
   node.next = next;
   if (prev) prev.next = node;
   if (next) next.prev = node;
+};
+
+// Inserts the node between `prev` and `next`
+const insert = (node, parent, prev, next) => {
+  link(node, parent, prev, next);
   if (parent) {
     const siblings = parent.children;
     siblings.splice(prev ? siblings.lastIndexOf(prev) + 1 : 0, 0, node);
@@ -745,8 +745,8 @@ const insert = (node, parent, prev, next) => {
 // Unlinks the nodes from their siblings and parents, but keeps their own
 // links. Each affected sibling list is compacted once, so removing many
 // nodes is linear.
-const remove = (nodes, dom) => {
-  const removed = new Set([nodes].flat(Infinity));
+const unlink = (nodes, dom) => {
+  const removed = new Set(nodes);
   const lists = new Set(Array.isArray(dom) ? [dom] : []);
   for (const { parent, prev, next } of removed) {
     if (prev) prev.next = next ?? null;
@@ -760,13 +760,11 @@ const remove = (nodes, dom) => {
   }
 };
 
+const remove = (nodes, dom) => unlink([nodes].flat(Infinity), dom);
+
 const replace = (node, replacement, dom) => {
   const { parent, prev, next } = node;
-  replacement.parent = parent;
-  replacement.prev = prev;
-  replacement.next = next;
-  if (prev) prev.next = replacement;
-  if (next) next.prev = replacement;
+  link(replacement, parent, prev, next);
   const siblings = parent?.children ?? dom;
   if (siblings) {
     const index = siblings.lastIndexOf(node);
@@ -840,7 +838,7 @@ const create = (name, ...definitions) => {
 
   const node = elementNode(tagType(tagName), tagName, attribs, children);
 
-  remove(children);
+  unlink(children);
   children.forEach((child, i) => {
     child.parent = node;
     child.prev = children[i - 1] ?? null;

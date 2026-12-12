@@ -219,71 +219,51 @@ const markup = (nodes, counts = new Map()) => {
   return counts;
 };
 
+const roundTrip = (input, options, serializeOptions, again = options) => {
+  const dom = lib.parse(input, options);
+  const out = lib.serialize(dom, serializeOptions);
+  const undecoded = !options.decodeEntities;
+  return [
+    simplify(dom, undecoded, escapeComment(serializeOptions?.xmlMode)),
+    simplify(lib.parse(out, again), undecoded),
+    out,
+  ];
+};
+
 // Each gives the first DOM, the second one, and the serialized markup, or
 // nothing if it doesn't apply
 const PROPERTIES = {
   // HTML output of a decoded DOM
   "html-decoded"(input, options) {
-    const o = { ...options, decodeEntities: decode };
-    const dom = lib.parse(input, o);
-    const out = lib.serialize(dom, { decodeEntities: true });
-    return [
-      simplify(dom, false, escapeComment(false)),
-      simplify(lib.parse(out, o)),
-      out,
-    ];
+    return roundTrip(
+      input,
+      { ...options, decodeEntities: decode },
+      { decodeEntities: true },
+    );
   },
   // HTML output of an undecoded DOM
-  html(input, options) {
-    const dom = lib.parse(input, options);
-    const out = lib.serialize(dom);
-    return [
-      simplify(dom, true, escapeComment(false)),
-      simplify(lib.parse(out, options), true),
-      out,
-    ];
-  },
+  html: roundTrip,
   // HTML written with XML syntax and read back as HTML
   "html-as-xml"(input, options) {
-    const dom = lib.parse(input, options);
-    const out = lib.serialize(dom, { xmlMode: true });
-    const o = { ...options, recognizeSelfClosing: true };
-    return [
-      simplify(dom, true, escapeComment(true)),
-      simplify(lib.parse(out, o), true),
-      out,
-    ];
+    return roundTrip(
+      input,
+      options,
+      { xmlMode: true },
+      { ...options, recognizeSelfClosing: true },
+    );
   },
   // XML output of a decoded HTML DOM, read as XML
   "html-to-xml-decoded"(input, options) {
-    const dom = lib.parse(input, { ...options, decodeEntities: decode });
-    const out = lib.serialize(dom, { xmlMode: true, decodeEntities: true });
-    const o = { xmlMode: true, decodeEntities: true };
-    return [
-      simplify(dom, false, escapeComment(true)),
-      simplify(lib.parse(out, o)),
-      out,
-    ];
+    const xml = { xmlMode: true, decodeEntities: true };
+    return roundTrip(input, { ...options, decodeEntities: decode }, xml, xml);
   },
   xml(input) {
-    const o = { xmlMode: true };
-    const dom = lib.parse(input, o);
-    const out = lib.serialize(dom, o);
-    return [
-      simplify(dom, true, escapeComment(true)),
-      simplify(lib.parse(out, o), true),
-      out,
-    ];
+    const xml = { xmlMode: true };
+    return roundTrip(input, xml, xml);
   },
   "xml-decoded"(input) {
-    const o = { xmlMode: true, decodeEntities: true };
-    const dom = lib.parse(input, o);
-    const out = lib.serialize(dom, o);
-    return [
-      simplify(dom, false, escapeComment(true)),
-      simplify(lib.parse(out, o)),
-      out,
-    ];
+    const xml = { xmlMode: true, decodeEntities: true };
+    return roundTrip(input, xml, xml);
   },
   // The content of <svg> or <math>, detached and written with xmlMode:
   // "foreign", read back inside the same element
@@ -339,23 +319,24 @@ const found = new Map();
 const counts = {};
 for (const tokens of generated) {
   const options = generated.pick(PARSE_OPTIONS);
+  const input = tokens.join("");
   for (const property in PROPERTIES) {
-    const failure = check(property, tokens.join(""), options);
+    const failure = check(property, input, options);
     if (!failure) continue;
     const kind = `${property} ${failure.injection ? "INJECTION" : "diff"}`;
     counts[kind] = (counts[kind] || 0) + 1;
     // Keep an injection an injection while shrinking
-    const input = shrink(tokens, (shorter) => {
+    const small = shrink(tokens, (shorter) => {
       const f = check(property, shorter.join(""), options);
       return f && (!failure.injection || f.injection);
     }).join("");
-    const key = `${kind} ${JSON.stringify(options)} ${input}`;
+    const key = `${kind} ${JSON.stringify(options)} ${small}`;
     if (!found.has(key))
       found.set(key, {
         kind,
         options,
-        input,
-        ...check(property, input, options),
+        input: small,
+        ...check(property, small, options),
       });
   }
 }
