@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.3
+
+- Faster XML entity decoding (`xmlMode: true, decodeEntities: true`): `decodeXML` now scans references directly instead of running a regex callback per match.
+
 ## 2.2.2
 
 - Browser entity decoding (`decodeEntities: true` in HTML mode) now shares a bounded cache across parses instead of rebuilding it on every call, and `create` is faster for common calls without attached donor nodes or nested arrays.
