@@ -84,6 +84,11 @@ test("CSS classes shortcut", () => {
     htmlparser.serialize(htmlparser.create(".foo")),
     '<div class="foo"></div>',
   );
+  assert.equal(
+    htmlparser.serialize(htmlparser.create("span.foo", { class: "bar" })),
+    '<span class="bar foo"></span>',
+  );
+  assert.equal(htmlparser.serialize(htmlparser.create("")), "<div></div>");
 });
 
 test("misc #1", () => {

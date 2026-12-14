@@ -701,6 +701,57 @@ describe("decodeEntities", () => {
     assert.throws(() => parse("a", { decodeEntities: true }), /needs a DOM/);
   });
 
+  test("HTML mode caches decoded references across parses with a size cap", () => {
+    const { decodeHTML, decodeHTMLAttribute } = require("entities");
+    let calls = 0;
+    globalThis.document = {
+      implementation: {
+        createHTMLDocument: () => ({
+          createElement: () => ({
+            firstChild: null,
+            textContent: "",
+            set innerHTML(html) {
+              calls++;
+              const [, attr] = /^<a title="([^"]*)">$/.exec(html) ?? [];
+              if (attr != null) {
+                this.firstChild = { title: decodeHTMLAttribute(attr) };
+              } else {
+                this.textContent = decodeHTML(html);
+              }
+            },
+          }),
+        }),
+      },
+    };
+    try {
+      const html = '<a href="?a=1&copy=2">&amp;&lt;&copy=2</a>';
+      const expected = parse(html, {
+        decodeEntities: (text, inAttribute) =>
+          inAttribute ? decodeHTMLAttribute(text) : decodeHTML(text),
+      });
+      assert.deepEqual(parse(html, { decodeEntities: true }), expected);
+      const firstCalls = calls;
+      assert.ok(firstCalls > 0);
+      // Repeated parses reuse the cached entries without touching innerHTML.
+      for (let i = 0; i < 10; i++) {
+        assert.deepEqual(parse(html, { decodeEntities: true }), expected);
+      }
+      assert.equal(calls, firstCalls);
+      // After exceeding the cache cap, the cache clears and keeps decoding.
+      const many = Array.from({ length: 4100 }, (_, i) => `&u${i};`).join("");
+      const [text] = parse(many, { decodeEntities: true });
+      assert.equal(text.data, many);
+      const afterOverflow = calls;
+      assert.deepEqual(parse(html, { decodeEntities: true }), expected);
+      assert.equal(calls, afterOverflow + firstCalls);
+      assert.deepEqual(parse(html, { decodeEntities: true }), expected);
+      assert.equal(calls, afterOverflow + firstCalls);
+    } finally {
+      delete globalThis.document;
+    }
+    assert.throws(() => parse("a", { decodeEntities: true }), /needs a DOM/);
+  });
+
   test("a function decodes text and attribute values", () => {
     const calls = [];
     const decode = (text, inAttribute) => {

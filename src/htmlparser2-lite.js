@@ -99,6 +99,8 @@ const tagType = (name) =>
   name == "script" || name == "style" ? name : "tag";
 
 const isTag = ({ type }) => type == "tag" || type == "script" || type == "style";
+const isString = (value) => typeof value == "string";
+const { isArray } = Array;
 
 const lowerCase = (str, enabled) => (enabled ? str.toLowerCase() : str);
 
@@ -134,35 +136,38 @@ const decodeXML = (text) =>
     },
   );
 
-// An element in an inert document (nothing is loaded or run in it). It's
-// used only synchronously, so it can be shared.
+// An element in an inert document (nothing is loaded or run in it) and a
+// bounded cache shared across parses. Keys start with "true" or "false", so a
+// plain object is safe. It's used only synchronously, so it can be shared.
 let element;
+let browserCache;
+let browserCacheSize = 4096;
 
 // Decodes HTML character references with the browser's own parser, so that
 // its table of named references doesn't need to be bundled. Each reference is
 // decoded separately, in text or in an attribute (where they're decoded
 // differently depending on the next character, hence the optional "="). The
 // references contain only [&#\w;=] characters, so no markup can get in.
+const decodeBrowser = (text, inAttribute) =>
+  text.replace(/&[#\w]+;?=?/g, (reference) => {
+    if (browserCacheSize >= 4096) {
+      browserCache = {};
+      browserCacheSize = 0;
+    }
+    return (browserCache[inAttribute + reference] ??=
+      (browserCacheSize++,
+      (element.innerHTML = inAttribute
+        ? `<a title="${reference}">`
+        : reference),
+      inAttribute ? element.firstChild.title : element.textContent));
+  });
+
 const createBrowserDecoder = () => {
   if (!globalThis.document) {
     throw Error("decodeEntities: true needs a DOM, pass a function");
   }
   element ??= document.implementation.createHTMLDocument().createElement("div");
-  const decodeReference = (reference, inAttribute) => {
-    element.innerHTML = inAttribute ? `<a title="${reference}">` : reference;
-    return inAttribute ? element.firstChild.title : element.textContent;
-  };
-  // Keys start with "true" or "false", so a plain object is safe
-  const cache = {};
-  return (text, inAttribute) =>
-    text.replace(
-      /&[#\w]+;?=?/g,
-      (reference) =>
-        (cache[inAttribute + reference] ??= decodeReference(
-          reference,
-          inAttribute,
-        )),
-    );
+  return decodeBrowser;
 };
 
 // For the first few levels, a bounded search costs less than maintaining
@@ -175,13 +180,13 @@ const UNCOUNTED_DEPTH = 32;
 const run = (parser, handler, options, input) => {
   handler ??= {};
   input ??= "";
-  const { xmlMode, decodeEntities } = options;
+  const { xmlMode, decodeEntities, recognizeSelfClosing, recognizeCDATA } =
+    options;
   const lowerCaseTags = options.lowerCaseTags ?? !xmlMode;
   const decode =
     typeof decodeEntities == "function"
       ? decodeEntities
       : decodeEntities && (xmlMode ? decodeXML : createBrowserDecoder());
-  const { recognizeSelfClosing, recognizeCDATA } = options;
   const lowerCaseAttributeNames = options.lowerCaseAttributeNames ?? !xmlMode;
   const otherToken = OTHER_TOKENS[xmlMode ? 1 : 0];
 
@@ -654,7 +659,7 @@ const serialize = (dom, options = {}) => {
   // The given nodes are written as in the whole DOM: the nearest ancestor
   // with a foreign context decides. The modes found for the ancestors on
   // the way are remembered for the next nodes, so that each is visited once.
-  const nodes = Array.isArray(dom) ? dom : [dom];
+  const nodes = isArray(dom) ? dom : [dom];
   let ancestorModes;
   for (let i = nodes.length; i--; ) {
     const node = nodes[i];
@@ -677,7 +682,7 @@ const serialize = (dom, options = {}) => {
   while (stack.length) {
     const node = stack.pop();
     let mode = modes.pop();
-    if (typeof node == "string") {
+    if (isString(node)) {
       output += node;
       continue;
     }
@@ -763,7 +768,7 @@ const insert = (node, parent, prev, next) => {
 // nodes is linear.
 const unlink = (nodes, dom) => {
   const removed = new Set(nodes);
-  const lists = new Set(Array.isArray(dom) ? [dom] : []);
+  const lists = new Set(isArray(dom) ? [dom] : []);
   for (const { parent, prev, next } of removed) {
     if (prev) prev.next = next ?? null;
     if (next) next.prev = prev ?? null;
@@ -803,7 +808,7 @@ const append = (node, next) => insert(next, node.parent, node, node.next);
 const prepend = (node, prev) => insert(prev, node.parent, node.prev, node);
 
 const find = (test, nodes, tagsOnly, limit) => {
-  if (typeof test == "string") {
+  if (isString(test)) {
     const name = test;
     test = (node) => node.name === name;
   }
@@ -827,45 +832,51 @@ const find = (test, nodes, tagsOnly, limit) => {
 const create = (name, ...definitions) => {
   const children = [];
   const attribs = {};
+  let linked;
 
-  for (const definition of definitions.flat(Infinity)) {
-    if (!definition) continue;
-    if (typeof definition == "string") {
-      children.push(dataNode("text", definition));
-    } else if (typeof definition == "object") {
-      const { type } = definition;
-      if (
-        type == "text" || type == "comment"
-          ? typeof definition.data == "string"
-          : isTag(definition) && typeof definition.name == "string"
-      ) {
-        children.push(definition);
-      } else {
-        Object.assign(attribs, definition);
+  const add = (list) => {
+    for (let i = 0; i < list.length; i++) {
+      const definition = list[i];
+      if (!definition) continue;
+      if (isArray(definition)) add(definition);
+      else if (isString(definition)) {
+        children.push(dataNode("text", definition));
+      } else if (typeof definition == "object") {
+        const { type, parent, prev, next } = definition;
+        if (
+          type == "text" || type == "comment"
+            ? isString(definition.data)
+            : isTag(definition) && isString(definition.name)
+        ) {
+          linked ||= parent || prev || next;
+          children.push(definition);
+        } else {
+          Object.assign(attribs, definition);
+        }
       }
     }
-  }
+  };
+  add(definitions);
 
-  let [tagName, ...classes] = name.split(".");
-  tagName ||= "div";
-  if (classes.length) {
+  let tagName = name;
+  if (name.includes(".")) {
+    let classes;
+    [tagName, ...classes] = name.split(".");
     attribs.class = [attribs.class, ...classes].filter(Boolean).join(" ");
   }
+  tagName ||= "div";
 
   const node = elementNode(tagType(tagName), tagName, attribs, children);
 
-  unlink(children);
-  children.forEach((child, i) => {
-    child.parent = node;
-    child.prev = children[i - 1] ?? null;
-    child.next = children[i + 1] ?? null;
-  });
+  if (linked) unlink(children);
+  for (let i = 0; i < children.length; i++) {
+    link(children[i], node, children[i - 1] ?? null, null);
+  }
 
   return node;
 };
 
-const filterNodes = (test, nodes, limit = Infinity) =>
-  find(test, nodes, false, limit);
+const filterNodes = (test, nodes, limit) => find(test, nodes, false, limit);
 
 const findOne = (test, nodes) => find(test, nodes, true, 1)[0] ?? null;
 
