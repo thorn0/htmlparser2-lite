@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.1
+
+- Faster parsing of short comments and closing of elements left open at the end of input.
+- `serialize` uses less temporary memory for deeply nested elements.
+- Smaller UMD and ES module bundles.
+- Added local benchmarks for browsers, comparisons with htmlparser2 12 and V8 heap allocations.
+
 ## 2.3.0
 
 - `Parser` now passes a final `isImplied` boolean to `onopentag` and `onclosetag`, as in `htmlparser2` 12. It tells you whether the parser inferred the tag. Existing handlers can ignore the extra argument.
