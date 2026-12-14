@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/htmlparser2-lite.svg)](https://www.npmjs.com/package/htmlparser2-lite) [![npm bundle size (minified)](https://img.shields.io/bundlephobia/min/htmlparser2-lite.svg)](https://unpkg.com/htmlparser2-lite) [![npm bundle size (minified + gzip)](https://img.shields.io/bundlephobia/minzip/htmlparser2-lite.svg)](https://bundlephobia.com/result?p=htmlparser2-lite)
 
-> [Fast & forgiving HTML/XML parser](https://github.com/fb55/htmlparser2) for the browser, < 9 KB minified (4.4 KB gzipped), no dependencies
+> [Fast & forgiving HTML/XML parser](https://github.com/fb55/htmlparser2) for the browser, < 5 KB gzipped (~9 KB minified), no dependencies
 
 A compact reimplementation of [`htmlparser2`](https://github.com/fb55/htmlparser2) and friends: the API of `htmlparser2` 3.x with the [parsing rules](#parsing-rules) of `htmlparser2` 12. It passes the [`htmlparser2`](https://github.com/fb55/htmlparser2/tree/v3.10.1/test/Events) 3.x and [`domhandler`](https://github.com/fb55/domhandler/tree/v2.4.2/test/cases) 2.x test suites, except for the unsupported features listed below and the cases where the parsing rules have changed since.
 
@@ -64,7 +64,7 @@ Nodes that are part of a DOM are written as in the whole DOM, e.g. the content o
 
 So that the output is parsed into the same elements, elements like `<foreignObject>` aren't self-closing (as when parsing), `>` is escaped as `&gt;` in comments where it would end them early (e.g. `<![CDATA[-->]]>` is a comment in HTML), and an attribute name starting with `=` is written after a `/` (not to be the value of the attribute before it).
 
-See the [type definitions](https://github.com/thorn0/htmlparser2-lite/blob/master/dist/htmlparser2-lite.d.ts) for details.
+See the [type definitions](https://github.com/thorn0/htmlparser2-lite/blob/master/src/htmlparser2-lite.d.ts) for details.
 
 ## Decoding character references
 
@@ -94,7 +94,7 @@ To serialize a decoded DOM, pass `decodeEntities: true` to `serialize` as well. 
 - `serialize`: [`dom-serializer`](https://github.com/cheeriojs/dom-serializer) with a fix for [#26](https://github.com/cheeriojs/dom-serializer/issues/26)
 - The most useful parts of [`domutils`](https://github.com/fb55/domutils)
 - A `create` utility function for simple DOM node creation
-- [TypeScript type definitions](https://github.com/thorn0/htmlparser2-lite/blob/master/dist/htmlparser2-lite.d.ts)
+- [TypeScript type definitions](https://github.com/thorn0/htmlparser2-lite/blob/master/src/htmlparser2-lite.d.ts)
 
 ## Excludes
 
@@ -140,7 +140,7 @@ What `serialize` does ensure is that for a DOM returned by `parse` and not modif
 
 ## Performance
 
-On real-world pages, it builds a DOM about 1.5× as fast as its predecessor, `htmlparser2-20kb` (from about 1.1× on some large pages to 3× on feeds), parses events only about 1.7× as fast, and serializes about 1.4× as fast. Markup with many tags and little text, like templates, parses about 1.1× to 1.2× as fast.
+On Node 24 with `decodeEntities: false` for both parsers, `htmlparser2-lite` builds a DOM about 2× to 2.8× as fast as `htmlparser2` 12 across HTML pages, templates, XML feeds and short snippets, parses events about 1.9× as fast, serializes at roughly the same speed as `dom-serializer`, and queries tags (`findAll`) about 3.5× to 5× as fast as `domutils`.
 
 Time grows linearly with the size of the input for any markup, so even malicious HTML can't make parsing hang, and elements can be nested arbitrarily deep. The same goes for `serialize`, `remove` and `create` when they get many nodes at once, so pass all the nodes to remove in one call rather than removing them one by one.
 
@@ -163,7 +163,7 @@ The current `htmlparser2` on Bundlephobia: https://bundlephobia.com/result?p=htm
 
 ## Development
 
-- `yarn build`: builds `dist/htmlparser2-lite.js` (UMD) and `dist/htmlparser2-lite.mjs` (ES module) from `src/htmlparser2-lite.js`, runs the tests and checks the types
+- `yarn build`: builds `dist/` (`htmlparser2-lite.js` UMD, `htmlparser2-lite.mjs` ES module, types and package metadata) from `src/`, runs the tests and checks the types
 - `yarn test`: runs the tests against the built files, including small seeded versions of the fuzzers (`test/round-trip.js`, `test/htmlparser2.js`)
 - `yarn fuzz`: runs the fuzzers against the built files, which report the smallest inputs that fail:
   - `node fuzz/round-trip.js [inputs] [seed]`: markup parsed, serialized and parsed again must give the same DOM
@@ -171,4 +171,4 @@ The current `htmlparser2` on Bundlephobia: https://bundlephobia.com/result?p=htm
 
 ## Releases
 
-Update the version in `dist/package.json` and the changelog, then commit the changes. Push a new tag of the form `vMAJOR.MINOR.PATCH` matching that version. The [publish workflow](https://github.com/thorn0/htmlparser2-lite/blob/master/.github/workflows/publish.yml) runs `yarn build` and publishes the tested `dist/` directory via [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/).
+Update the version in `src/package.json` and the changelog, then commit the changes. Push a new tag of the form `vMAJOR.MINOR.PATCH` matching that version. The [publish workflow](https://github.com/thorn0/htmlparser2-lite/blob/master/.github/workflows/publish.yml) runs `yarn build` and publishes the tested `dist/` directory via [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/).

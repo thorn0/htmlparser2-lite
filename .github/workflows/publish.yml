@@ -21,9 +21,9 @@ jobs:
           package-manager-cache: false
       - name: Check the release tag
         run: |
-          version=$(node -p "require('./dist/package.json').version")
+          version=$(node -p "require('./src/package.json').version")
           if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Expected tag v$version for dist/package.json"
+            echo "::error::Expected tag v$version for src/package.json"
             exit 1
           fi
       - run: yarn install --frozen-lockfile

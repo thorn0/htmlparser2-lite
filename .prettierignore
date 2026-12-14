@@ -1,6 +1,3 @@
-/dist/htmlparser2-lite.js
-/dist/htmlparser2-lite.mjs
-/dist/htmlparser2-lite.d.mts
-/dist/README.md
+/dist
 /test/fixtures
 /tmp

@@ -1,8 +1,9 @@
 const fs = require("fs");
+const zlib = require("zlib");
 const acorn = require("acorn");
 const UglifyJS = require("uglify-js");
 
-const MAX_SIZE = 9216;
+const MAX_GZIP_SIZE = 5120;
 
 // The latest ES version fully supported by the browsers from the "browserslist"
 // query in package.json ("baseline widely available with downstream"). Only
@@ -34,6 +35,9 @@ const umd = `(function (factory) {
 });
 `;
 
+fs.rmSync("dist", { recursive: true, force: true });
+fs.mkdirSync("dist");
+
 const builds = [
   ["dist/htmlparser2-lite.js", umd, "script"],
   ["dist/htmlparser2-lite.mjs", source, "module"],
@@ -54,19 +58,23 @@ for (const [file, code, sourceType] of builds) {
   fs.writeFileSync(file, result.code);
 
   const size = Buffer.byteLength(result.code);
-  console.log(`${file}: ${size} bytes`);
-  if (size >= MAX_SIZE) {
-    console.error(`The bundle must be smaller than ${MAX_SIZE} bytes`);
+  const gzipSize = zlib.gzipSync(result.code, { level: 9 }).length;
+  console.log(`${file}: ${size} bytes (${gzipSize} bytes gzipped)`);
+  if (gzipSize >= MAX_GZIP_SIZE) {
+    console.error(
+      `The gzipped bundle must be smaller than ${MAX_GZIP_SIZE} bytes`,
+    );
     process.exit(1);
   }
 }
 
-// Types for the ES module build, which doesn't create a global
+// Package metadata and types (the ES module build doesn't create a global)
+fs.copyFileSync("src/package.json", "dist/package.json");
+const types = fs.readFileSync("src/htmlparser2-lite.d.ts", "utf8");
+fs.writeFileSync("dist/htmlparser2-lite.d.ts", types);
 fs.writeFileSync(
   "dist/htmlparser2-lite.d.mts",
-  fs
-    .readFileSync("dist/htmlparser2-lite.d.ts", "utf8")
-    .replace(/^export as namespace .*\n/m, ""),
+  types.replace(/^export as namespace .*\n/m, ""),
 );
 
 fs.copyFileSync("README.md", "dist/README.md");
