@@ -562,7 +562,8 @@ const run = (parser, handler, options, input) => {
 
   // Elements still open end at the end of the input
   setPosition(input.length, input.length - 1);
-  while (stack.length) pop(true);
+  // No more tokens can observe open counts or foreign contexts.
+  for (let i = stack.length; i--;) handler.onclosetag?.(stack[i], true);
   handler.onend?.();
 };
 
