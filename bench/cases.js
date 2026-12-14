@@ -1,0 +1,130 @@
+// Deterministic inputs shared by both builds. Only the returned functions
+// are timed. Each returns a number derived from its result.
+const rows = Array.from(
+  { length: 1000 },
+  (_, i) =>
+    `<li class="item" data-index="${i}"><a href="/${i}">Product ${i}</a> <b>$${i + 1}</b></li>`,
+).join("");
+const page = `<!doctype html><html><head><title>Store</title></head><body><ul>${rows}</ul></body></html>`;
+const text = "A paragraph without markup. ".repeat(3000);
+const mixed =
+  "<section><p>One<div>Two<br><img src=x></div><ul><li>one<li>two</ul></p></br><svg><path/></svg></section>".repeat(
+    500,
+  );
+const deep = "<div>".repeat(4000);
+const blocks = "<script>ready()</script><style>body{color:red}</style>".repeat(
+  500,
+);
+const style =
+  "<style>" +
+  ".header{display:flex;margin:auto;padding:1em}\n".repeat(1500) +
+  "</style>";
+const script =
+  "<script>" +
+  "for(let i=0;i<items.length;i++) if(i<5 && items[i].active) show(i);\n".repeat(
+    1500,
+  ) +
+  "</script>";
+const feed =
+  "<feed>" +
+  '<item id="12"><name>Tom &amp; Jerry</name><link/><description>text</description></item>'.repeat(
+    1000,
+  ) +
+  "</feed>";
+const entities =
+  "<x>" + "&amp;&#65;&lt;&#x1f600;&quot;&apos;&gt;".repeat(2000) + "</x>";
+const xml = { xmlMode: true, decodeEntities: true };
+const comment = `<!--${rows}-->`;
+const comments = "<!--node--><!---><!--a--!><?test><!data>".repeat(1000);
+const cdata = `<![CDATA[${rows}]]>`;
+
+// Read a character too so the cost of flattening concatenated strings is included.
+const consume = (text) => text.length + text.charCodeAt(text.length - 1);
+
+module.exports = ({
+  parse,
+  Parser,
+  serialize,
+  findOne,
+  findAll,
+  filterNodes,
+  isTag,
+  create,
+  remove,
+  appendChild,
+}) => {
+  const dom = parse(page);
+  const raw = parse(script);
+  const nested = parse(deep);
+  const feedDom = parse(feed, xml);
+  const [list] = parse(`<ul>${rows}</ul>`);
+  const item = create("li", "new");
+
+  const events = (input, options, countFlags = false) => {
+    let count;
+    const add = (value) => {
+      count += value.length;
+    };
+    const parser = new Parser(
+      countFlags
+        ? {
+            onopentag(name, attribs, isImplied) {
+              if (isImplied) count++;
+            },
+            onclosetag(name, isImplied) {
+              if (isImplied) count++;
+            },
+          }
+        : { onopentag: add, onclosetag: add, ontext: add },
+      options,
+    );
+    return () => {
+      count = 0;
+      parser.end(input);
+      return count;
+    };
+  };
+
+  let hasFlags;
+  new Parser({
+    onclosetag(name, isImplied) {
+      hasFlags = isImplied;
+    },
+  }).end("<br>");
+
+  return {
+    "parse/snippet": () => parse('<p>Hello <a href="/x">world</a>').length,
+    "parse/text": () => parse(text)[0].data.length,
+    "parse/page": () => parse(page).length,
+    "parse/mixed": () => parse(mixed).length,
+    "parse/short-blocks": () => parse(blocks).length,
+    "parse/script": () => parse(script)[0].children[0].data.length,
+    "parse/style": () => parse(style)[0].children[0].data.length,
+    "parse/comment": () => parse(comment)[0].data.length,
+    "parse/short-comments": () => parse(comments).length,
+    "parse/cdata": () => parse(cdata, xml)[0].children[0].data.length,
+    "parse/feed": () => parse(feed, xml)[0].children.length,
+    "parse/entities": () => consume(parse(entities, xml)[0].children[0].data),
+    "events/page": events(page),
+    "events/feed": events(feed, xml),
+    "events/mixed": events(mixed),
+    "events/ancestor": events(`<root>${deep}</root>`),
+    "events/eof": events(deep),
+    "events/flags": hasFlags && events(mixed, {}, true),
+    "serialize/page": () => consume(serialize(dom)),
+    "serialize/feed": () => consume(serialize(feedDom, xml)),
+    "serialize/script": () => consume(serialize(raw)),
+    "serialize/deep": () => consume(serialize(nested)),
+    "findOne/first": () => findOne("a", dom).attribs.href.length,
+    "findOne/missing": () => Number(findOne("aside", dom) === null),
+    "findAll/links": () => findAll("a", dom).length,
+    "filterNodes/tags": () => filterNodes(isTag, dom).length,
+    "create/link": () =>
+      create("a.item", { href: "/x" }, "link").children.length,
+    "edit/append-remove": () => {
+      appendChild(list, item);
+      remove(item);
+      return list.children.length;
+    },
+  };
+};

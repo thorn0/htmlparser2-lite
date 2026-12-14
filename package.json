@@ -15,6 +15,7 @@
   },
   "scripts": {
     "build": "node build.js && node --test \"test/*.js\" && tsc -p ./type-tests",
+    "bench": "node bench",
     "test": "node --test \"test/*.js\"",
     "test-types": "tsc -p ./type-tests",
     "fuzz": "node fuzz/round-trip.js && node fuzz/htmlparser2.js",

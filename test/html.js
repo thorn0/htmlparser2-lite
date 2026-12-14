@@ -492,8 +492,10 @@ describe("comments, CDATA, directives", () => {
   });
 
   test("CDATA is a comment in HTML", () => {
-    assert.deepEqual(tree(parse("<![CDATA[a<b]]>")), [
+    assert.deepEqual(tree(parse("<![CDATA[a<b]]><![CDATA[]]><![CDATA[x]]")), [
       ["comment", "[CDATA[a<b]]"],
+      ["comment", "[CDATA[]]"],
+      ["comment", "[CDATA[x]]"],
     ]);
   });
 
@@ -754,6 +756,13 @@ describe("decodeEntities", () => {
       edge.data,
       "&#;&#x;&#X;&#12a;&#-1;&#+1;A\uFFFD&#123&&#x12>&toString;&amp",
     );
+  });
+
+  test("XML leaves partial numeric references at the end of text intact", () => {
+    for (const tail of ["&#", "&#65", "&#x", "&#X41"]) {
+      const [text] = parse("&#X41;" + tail, xml);
+      assert.equal(text.data, "A" + tail);
+    }
   });
 
   test("HTML mode needs a DOM or a function", () => {

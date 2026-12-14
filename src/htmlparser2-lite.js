@@ -16,10 +16,7 @@ const FOREIGN_CONTEXTS = new Map(
 const SVG_TAG_NAMES = new Map(
   words(
     "altGlyph altGlyphDef altGlyphItem animateColor animateMotion animateTransform clipPath foreignObject glyphRef linearGradient radialGradient textPath" +
-      " Blend ColorMatrix ComponentTransfer Composite ConvolveMatrix DiffuseLighting DisplacementMap DistantLight DropShadow Flood FuncA FuncB FuncG FuncR GaussianBlur Image Merge MergeNode Morphology Offset PointLight SpecularLighting SpotLight Tile Turbulence".replaceAll(
-        " ",
-        " fe",
-      ),
+      " feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting feDisplacementMap feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR feGaussianBlur feImage feMerge feMergeNode feMorphology feOffset fePointLight feSpecularLighting feSpotLight feTile feTurbulence",
   ).map((name) => [name.toLowerCase(), name]),
 );
 
@@ -127,13 +124,13 @@ const decodeXML = (text) => {
     const c1 = text.charCodeAt(pos);
     if (c1 == 35) {
       let i = pos + 1;
-      const c2 = text.charCodeAt(i);
-      const hex = c2 == 120 || c2 == 88;
+      const hex = (text.charCodeAt(i) | 32) == 120;
       if (hex) i++;
       const start = i;
       let codePoint = 0;
       let c;
-      while (i < text.length) {
+      // At the end charCodeAt returns NaN, which isn't a digit.
+      while (true) {
         c = text.charCodeAt(i);
         let digit;
         if (c >= 48 && c <= 57) digit = c - 48;
@@ -220,6 +217,7 @@ const UNCOUNTED_DEPTH = 32;
 const run = (parser, handler, options, input) => {
   handler ??= {};
   input ??= "";
+  const length = input.length;
   const { xmlMode, decodeEntities, recognizeSelfClosing, recognizeCDATA } =
     options;
   const lowerCaseTags = options.lowerCaseTags ?? !xmlMode;
@@ -282,10 +280,6 @@ const run = (parser, handler, options, input) => {
     }
   };
 
-  const emitComment = (data) => {
-    handler.oncomment?.(data);
-  };
-
   // The text of the input from `start` to `end`, `raw` if it isn't decoded
   const text = (start, end, raw) => {
     if (end > start) {
@@ -298,7 +292,7 @@ const run = (parser, handler, options, input) => {
   // The start of the text not emitted yet
   let index = 0;
 
-  scan: while (index < input.length) {
+  scan: while (index < length) {
     // Scan tag names directly to avoid allocating a match array per tag.
     // A "<" that starts no token stays in the pending text.
     let start = index;
@@ -340,9 +334,7 @@ const run = (parser, handler, options, input) => {
         break;
       }
       // "<!", "<?" or, in HTML, a bogus end tag. A trailing "</" is text.
-      if (
-        closing ? !xmlMode && from < input.length : first == 33 || first == 63
-      ) {
+      if (closing ? !xmlMode && from < length : first == 33 || first == 63) {
         other = input[start + 1];
         end = start + 2;
         break;
@@ -350,85 +342,93 @@ const run = (parser, handler, options, input) => {
       start++;
     }
     if (start < 0) {
-      text(index, input.length);
+      text(index, length);
       break;
     }
     text(index, start);
     index = end;
 
     if (other) {
-      if (other == "!" && input.startsWith("--", index)) {
-        const from = index + 2;
+      // Find the content and closing delimiter before emitting any events.
+      const comment = other == "!" && input.startsWith("--", index);
+      const cdata =
+        !comment && other == "!" && input.startsWith("[CDATA[", index);
+      let from = index;
+      let close;
+      let width;
+      if (comment) {
+        from += 2;
         // In HTML, <!--> and <!---> are empty comments.
         if (!xmlMode && (input[from] == ">" || input.startsWith("->", from))) {
-          index = from + (input[from] == ">" ? 1 : 2);
-          setPosition(start, index - 1);
-          emitComment("");
-          continue;
+          close = from;
+          width = input[from] == ">" ? 1 : 2;
+        } else {
+          // Usually the first "--" starts the delimiter. Fall back to the
+          // regexp for internal or overlapping runs of dashes.
+          close = input.indexOf("--", from);
+          width = 3;
+          if (close >= 0 && input[close + 2] != ">") {
+            if (input.startsWith("!>", close + 2)) width = 4;
+            else {
+              COMMENT_END.lastIndex = close;
+              close = COMMENT_END.exec(input)?.index ?? -1;
+              width = COMMENT_END.lastIndex - close;
+            }
+          }
         }
-        // Usually the first "--" ends the comment. Otherwise look for
-        // both "-->" and "--!>", including overlapping runs of dashes.
-        let close = input.indexOf("--", from);
-        if (close >= 0 && input[close + 2] != ">") {
-          COMMENT_END.lastIndex = close;
-          close = COMMENT_END.exec(input)?.index ?? -1;
+      } else {
+        if (cdata) from += 7;
+        let search = from;
+        // In XML the ">" in "<!>" or "<!->" is part of the declaration.
+        if (xmlMode && other == "!" && !cdata) {
+          if (input[search] == "-") search++;
+          if (input[search] == ">") search++;
         }
-        const data = input.slice(from, close < 0 ? input.length : close);
-        index =
-          close < 0 ? input.length : close + (input[close + 2] == ">" ? 3 : 4);
-        setPosition(start, index - 1);
+        const delimiter = cdata ? "]]>" : xmlMode && other == "?" ? "?>" : ">";
+        close = input.indexOf(delimiter, search);
+        width = delimiter.length;
+      }
+      const closed = close >= 0;
+      const data = input.slice(from, closed ? close : length);
+      index = closed ? close + width : length;
+      setPosition(start, index - 1);
+      if (comment) {
         // Drop a partial "--!>" at the end of the input in HTML.
-        emitComment(
-          close >= 0 || xmlMode ? data : data.replace(/-(-!?)?$/, ""),
+        handler.oncomment?.(
+          closed || xmlMode ? data : data.replace(/-(-!?)?$/, ""),
         );
-      } else if (other == "!" && input.startsWith("[CDATA[", index)) {
-        const from = index + 7;
-        const close = input.indexOf("]]>", from);
-        const closed = close >= 0;
-        const cdata = input.slice(from, closed ? close : input.length);
-        index = closed ? close + 3 : input.length;
-        setPosition(start, index - 1);
+      } else if (cdata) {
         if (xmlMode || (closed && recognizeCDATA)) {
-          if (closed || cdata) {
+          if (closed || data) {
             handler.oncdatastart?.();
-            setPosition(from, from + cdata.length - 1);
-            handler.ontext?.(cdata);
+            setPosition(from, from + data.length - 1);
+            handler.ontext?.(data);
             setPosition(start, index - 1);
             handler.oncdataend?.();
           }
         } else if (closed && foreignContext) {
-          handler.ontext?.(cdata);
+          handler.ontext?.(data);
         } else {
-          emitComment(`[CDATA[${cdata}${closed ? "]]" : ""}`);
-        }
-      } else {
-        let search = index;
-        // In XML the ">" in "<!>" or "<!->" is part of the declaration.
-        if (xmlMode && other == "!") {
-          if (input[search] == "-") search++;
-          if (input[search] == ">") search++;
-        }
-        const delimiter = xmlMode && other == "?" ? "?>" : ">";
-        const close = input.indexOf(delimiter, search);
-        const data = input.slice(index, close < 0 ? input.length : close);
-        index = close < 0 ? input.length : close + delimiter.length;
-        setPosition(start, index - 1);
-        if (closing) {
-          // "</>" is ignored
-          if (data) emitComment(data);
-        } else if (!xmlMode && (other == "?" || !/^doctype/i.test(data))) {
-          emitComment(other == "?" ? "?" + data : data);
-        } else if (close >= 0) {
-          // Keep the final "?" of XML processing instructions for serialization.
-          handler.onprocessinginstruction?.(
-            other +
-              lowerCase(
-                xmlMode ? xmlDirectiveName(data) : data.slice(0, 7),
-                lowerCaseTags,
-              ),
-            input.slice(start + 1, index - 1),
+          // In HTML the comment includes the CDATA delimiters inside "<!…>".
+          handler.oncomment?.(
+            input.slice(start + 2, closed ? index - 1 : index),
           );
         }
+      } else if (closing) {
+        // "</>" is ignored
+        if (data) handler.oncomment?.(data);
+      } else if (!xmlMode && (other == "?" || !/^doctype/i.test(data))) {
+        handler.oncomment?.(other == "?" ? "?" + data : data);
+      } else if (closed) {
+        // Keep the final "?" of XML processing instructions for serialization.
+        handler.onprocessinginstruction?.(
+          other +
+            lowerCase(
+              xmlMode ? xmlDirectiveName(data) : data.slice(0, 7),
+              lowerCaseTags,
+            ),
+          input.slice(start + 1, index - 1),
+        );
       }
       continue;
     }
@@ -452,7 +452,7 @@ const run = (parser, handler, options, input) => {
     // Drop the whole tag if it ends before ">" or a closing quote.
     let c;
     while ((c = input.charCodeAt(index)) != GT) {
-      if (index >= input.length) break scan;
+      if (index >= length) break scan;
       if (c == SLASH || isSpace(c)) {
         if (c == SLASH) slash = true;
         index++;
@@ -480,7 +480,7 @@ const run = (parser, handler, options, input) => {
         } else {
           // An unquoted value includes slashes, even before ">".
           from = index;
-          while (index < input.length && c != GT && !isSpace(c)) {
+          while (index < length && c != GT && !isSpace(c)) {
             c = input.charCodeAt(++index);
           }
           value = input.slice(from, index);
@@ -533,7 +533,7 @@ const run = (parser, handler, options, input) => {
     }
 
     if (textOnly) {
-      let textEnd = input.length;
+      let textEnd = length;
       let close = -1;
       const endTagRegExp = textOnly._end;
       if (endTagRegExp) {
@@ -561,7 +561,7 @@ const run = (parser, handler, options, input) => {
   }
 
   // Elements still open end at the end of the input
-  setPosition(input.length, input.length - 1);
+  setPosition(length, length - 1);
   // No more tokens can observe open counts or foreign contexts.
   for (let i = stack.length; i--;) handler.onclosetag?.(stack[i], true);
   handler.onend?.();
@@ -698,13 +698,6 @@ const parse = (markup, options = DEFAULT_OPTIONS) => {
   return builder._dom;
 };
 
-// The characters to escape in text and in attribute values, and the mode bits
-// (see serialize) where the text of <script> etc. is escaped too. Decoded
-// text needs "&" escaped too, for XML also ">" in text ("]]>"), "<" in
-// attribute values, and all raw text.
-const ESCAPING = ["<", '"', 1];
-const DECODED_ESCAPING = ["&<>", '&<"', 3];
-
 // A foreign context (see FOREIGN_CONTEXTS) sets or clears bit 0 of a mode
 const inContext = (mode, context) =>
   context == null ? mode : context ? mode | 1 : mode & 2;
@@ -712,15 +705,15 @@ const inContext = (mode, context) =>
 // Uses a stack instead of recursion to support any nesting depth
 const serialize = (dom, options = {}) => {
   const { xmlMode, decodeEntities, spaceInSelfClosing } = options;
-  const [textChars, attributeChars, escapedModes] = decodeEntities
-    ? DECODED_ESCAPING
-    : ESCAPING;
+  // Decoded text needs "&" escaped too, and in XML, ">" in text ("]]>"),
+  // "<" in attribute values and the content of raw text elements.
+  const textChars = decodeEntities ? "&<>" : "<";
+  const attributeChars = decodeEntities ? '&<"' : '"';
+  const escapedModes = decodeEntities ? 3 : 1;
   let output = "";
-  // Nodes and end tags to output, in reverse order, and their modes
-  // (separate arrays to avoid allocations): bit 1 for XML, bit 0 for SVG
-  // and MathML content, which are written with XML syntax too
+  // Pairs of nodes (or end tags) and modes, in reverse output order.
+  // Bit 1 means XML, bit 0 means SVG or MathML content.
   const stack = [];
-  const modes = [];
 
   // The given nodes are written as in the whole DOM: the nearest ancestor
   // with a foreign context decides. The modes found for the ancestors on
@@ -741,13 +734,12 @@ const serialize = (dom, options = {}) => {
     for (let next = node.parent; i && next != ancestor; next = next.parent) {
       (ancestorModes ??= new Map()).set(next, mode);
     }
-    stack.push(node);
-    modes.push(mode);
+    stack.push(node, mode);
   }
 
   while (stack.length) {
+    let mode = stack.pop();
     const node = stack.pop();
-    let mode = modes.pop();
     if (isString(node)) {
       output += node;
       continue;
@@ -777,12 +769,10 @@ const serialize = (dom, options = {}) => {
       } else {
         output += ">";
         if (mode || !VOID_ELEMENTS.has(name)) {
-          stack.push(`</${name}>`);
-          modes.push(0);
+          stack.push(`</${name}>`, 0);
         }
         for (let i = children?.length ?? 0; i--; ) {
-          stack.push(children[i]);
-          modes.push(childMode);
+          stack.push(children[i], childMode);
         }
       }
     } else if (type == "directive") {

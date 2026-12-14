@@ -194,6 +194,25 @@ The current `htmlparser2` on Bundlephobia: https://bundlephobia.com/result?p=htm
   - `node fuzz/round-trip.js [inputs] [seed]`: markup parsed, serialized and parsed again must give the same DOM
   - `node fuzz/htmlparser2.js [inputs] [seed]`: markup must give the same DOM and sequence of open and close events (including `isImplied`) as with `htmlparser2` 12, except for the [differences](#differences-from-htmlparser2-12)
 
+### Benchmarks
+
+Run these from the repository root with Node 24 after `yarn install`.
+
+```sh
+yarn bench
+yarn bench --baseline HEAD
+yarn bench --baseline HEAD --size-only
+yarn bench --baseline v2.3.0 --filter "events/"
+```
+
+`yarn bench` reports minified and gzipped sizes and time per operation for the UMD and ES module builds. It compiles the working copy of `src/htmlparser2-lite.js` and, with `--baseline`, the same file from a Git revision. Both use the current build settings. The command leaves `dist/` untouched.
+
+Use `--size-only` to skip timing or `--filter` with a case-insensitive regular expression to run selected workloads. The build requires each gzipped bundle to stay below 5,120 bytes.
+
+Each format runs in four fresh Node processes with equal warmup for both builds. The runner alternates the order of the builds and reverses the workload order in half the processes. It skips the `events/flags` workload if either build lacks `isImplied`.
+
+Times are medians in microseconds per operation. The time change is the median of paired percentage changes within each process, then the median across processes. Positive means slower. The last column counts the processes where the working copy was faster. Repeat small or inconsistent differences on an idle machine before drawing conclusions.
+
 ## Releases
 
 Update the version in `src/package.json` and the changelog, then commit the changes. Push a new tag of the form `vMAJOR.MINOR.PATCH` matching that version. The [publish workflow](https://github.com/thorn0/htmlparser2-lite/blob/master/.github/workflows/publish.yml) runs `yarn build` and publishes the tested `dist/` directory via [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/).
