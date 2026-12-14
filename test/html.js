@@ -331,6 +331,24 @@ describe("text-only elements", () => {
     ]);
   });
 
+  test("end tag positions for text-only elements, including an incomplete end tag", () => {
+    const log = [];
+    const parser = new Parser(
+      {
+        onclosetag(name) {
+          log.push([name, parser.startIndex, parser.endIndex]);
+        },
+      },
+      { lowerCaseTags: false },
+    );
+    parser.end("<SCRIPT>a<b</sCRipt ><style></STYLE/><title>x</TITLE ");
+    assert.deepEqual(log, [
+      ["SCRIPT", 11, 20],
+      ["style", 28, 36],
+      ["title", 53, 52], // Implicit close at EOF
+    ]);
+  });
+
   test("the others", () => {
     for (const name of "xmp iframe noembed noframes title textarea".split(
       " ",
@@ -429,6 +447,38 @@ describe("comments, CDATA, directives", () => {
     ]);
     assert.deepEqual(tree(parse("<!-->a-->", { xmlMode: true })), [
       ["comment", ">a"],
+    ]);
+  });
+
+  test("overlapping comment ends followed by CDATA and an instruction", () => {
+    const log = [];
+    const parser = new Parser(
+      Object.fromEntries(
+        CALLBACKS.map((name) => [
+          name,
+          (...args) =>
+            log.push([name, parser.startIndex, parser.endIndex, ...args]),
+        ]),
+      ),
+      { xmlMode: true },
+    );
+    parser.end("<!--a--b---!><![CDATA[x]]><?pi?>");
+    assert.deepEqual(log, [
+      ["oncomment", 0, 12, "a--b-"],
+      ["oncdatastart", 13, 25],
+      ["ontext", 22, 22, "x"],
+      ["oncdataend", 13, 25],
+      ["onprocessinginstruction", 26, 31, "?pi", "?pi?"],
+      ["onend", 32, 31],
+    ]);
+  });
+
+  test("a leading > or -> in an XML declaration is part of its data", () => {
+    assert.deepEqual(events("<!->ab><!>cd><?pi >?>", { xmlMode: true }), [
+      ["processinginstruction", "!->ab", "!->ab"],
+      ["processinginstruction", "!>cd", "!>cd"],
+      ["processinginstruction", "?pi", "?pi >?"],
+      ["end"],
     ]);
   });
 
@@ -1427,6 +1477,20 @@ describe("serialize", () => {
       "<xmp>a<b</xmp><div>a&lt;b</div>",
     );
     assert.equal(roundTrip("<style>a<b</style>"), "<style>a<b</style>");
+  });
+
+  test("raw text and attributes of the same script escape differently", () => {
+    const [script] = parse('<SCRIPT title="a&b">a < b && b > c</SCRIPT>', {
+      lowerCaseTags: false,
+    });
+    assert.equal(
+      serialize(script, { decodeEntities: true }),
+      '<SCRIPT title="a&amp;b">a < b && b > c</SCRIPT>',
+    );
+    assert.equal(
+      serialize(script.children, { xmlMode: true, decodeEntities: true }),
+      "a &lt; b &amp;&amp; b &gt; c",
+    );
   });
 
   test("undecoded raw text isn't escaped in XML output either", () => {

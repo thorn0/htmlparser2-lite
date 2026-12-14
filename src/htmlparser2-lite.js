@@ -23,11 +23,6 @@ const SVG_TAG_NAMES = new Map(
   ).map((name) => [name.toLowerCase(), name]),
 );
 
-// Only ASCII whitespace separates names in markup. A space inside a
-// character class in these expressions stands for all five characters.
-const htmlRegExp = (source, flags) =>
-  RegExp(source.replaceAll(" ", "\t\n\f\r "), flags);
-
 // These elements contain only text in HTML, outside SVG and MathML.
 // The first two allow character references. The rest have raw text, which
 // isn't decoded when parsing or escaped when serializing. The last one,
@@ -36,7 +31,7 @@ const TEXT_ONLY = new Map(
   words("title textarea script style xmp iframe noembed noframes plaintext").map(
     (name, i) => [
       name,
-      { _raw: i >= 2, _end: i < 8 && htmlRegExp(`</${name}[ />]`, "gi") },
+      { _raw: i >= 2, _end: i < 8 && RegExp(`</${name}[\t\n\f\r />]`, "gi") },
     ],
   ),
 );
@@ -82,18 +77,7 @@ const isLetter = (c) => (c | 32) >= 97 && (c | 32) <= 122;
 
 // Parses share the regular expressions. Set lastIndex immediately before
 // use and read it before any callback, which can start another parse.
-
-// Tokens other than tags. The end groups are "" at the end of the input.
-// Groups: 1 bogus comment after "</" (HTML), 2 comment, 3 its end ("-?>"
-// right after "<!--" in HTML), 4 CDATA, 5 its end, 6 after "<!", 7 its
-// end, 8 after "<?", 9 its end (XML).
-const OTHER_TOKENS = [false, true].map((xmlMode) => {
-  const htmlOnly = xmlMode ? "(?!)" : "";
-  return htmlRegExp(
-    `<(?:${htmlOnly}/(?=[^])([^>]*)>?|!--(.*?)(--!?>|${htmlOnly}(?<=!--)-?>|$)|!\\[CDATA\\[(.*?)(]]>|$)|!(${xmlMode ? "-?>?" : ""}[^>]*)(>?)|\\?${xmlMode ? "(.*?)(\\?>|$)" : "([^>]*)()>?"})`,
-    "ys",
-  );
-});
+const COMMENT_END = /--!?>/g;
 
 const tagType = (name) =>
   name == "script" || name == "style" ? name : "tag";
@@ -111,10 +95,21 @@ const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 
 // Checking first is much faster: most strings have nothing to replace, and
 // replaceAll is slow even when it finds nothing
-const escape = (str, chars) => {
+const escape = (str, chars, parent) => {
   for (let i = 0; i < chars.length; i++) {
     const char = chars[i];
-    if (str.includes(char)) str = str.replaceAll(char, ESCAPES[char]);
+    if (str.includes(char)) {
+      // Check for raw text only when there's something to escape, before
+      // building a potentially large replacement. Raw names are shorter
+      // than 10 characters, so only that many need to be lowercased.
+      if (
+        parent &&
+        TEXT_ONLY.get(parent.name?.slice(0, 10).toLowerCase())?._raw
+      ) {
+        return str;
+      }
+      str = str.replaceAll(char, ESCAPES[char]);
+    }
   }
   return str;
 };
@@ -233,7 +228,6 @@ const run = (parser, handler, options, input) => {
       ? decodeEntities
       : decodeEntities && (xmlMode ? decodeXML : createBrowserDecoder());
   const lowerCaseAttributeNames = options.lowerCaseAttributeNames ?? !xmlMode;
-  const otherToken = OTHER_TOKENS[xmlMode ? 1 : 0];
 
   const stack = [];
   // Most inputs never reach UNCOUNTED_DEPTH.
@@ -303,8 +297,6 @@ const run = (parser, handler, options, input) => {
 
   // The start of the text not emitted yet
   let index = 0;
-  // When set, the next end tag closes the current element whatever its case.
-  let textOnly;
 
   scan: while (index < input.length) {
     // Scan tag names directly to avoid allocating a match array per tag.
@@ -347,9 +339,12 @@ const run = (parser, handler, options, input) => {
         tag = input.slice(from, end);
         break;
       }
-      otherToken.lastIndex = start;
-      if ((other = otherToken.exec(input))) {
-        end = otherToken.lastIndex;
+      // "<!", "<?" or, in HTML, a bogus end tag. A trailing "</" is text.
+      if (
+        closing ? !xmlMode && from < input.length : first == 33 || first == 63
+      ) {
+        other = input[start + 1];
+        end = start + 2;
         break;
       }
       start++;
@@ -362,68 +357,78 @@ const run = (parser, handler, options, input) => {
     index = end;
 
     if (other) {
-      setPosition(start, index - 1);
-      // Read the groups directly. Array patterns allocate an iterator.
-      const {
-        1: bogusEndTag,
-        2: comment,
-        3: commentEnd,
-        4: cdata,
-        5: cdataEnd,
-        6: declaration,
-        7: declarationEnd,
-        8: instruction,
-        9: instructionEnd,
-      } = other;
-
-      if (comment != null) {
-        // A partial "--!>" at the end of the input isn't part of an HTML
-        // comment
+      if (other == "!" && input.startsWith("--", index)) {
+        const from = index + 2;
+        // In HTML, <!--> and <!---> are empty comments.
+        if (!xmlMode && (input[from] == ">" || input.startsWith("->", from))) {
+          index = from + (input[from] == ">" ? 1 : 2);
+          setPosition(start, index - 1);
+          emitComment("");
+          continue;
+        }
+        // Usually the first "--" ends the comment. Otherwise look for
+        // both "-->" and "--!>", including overlapping runs of dashes.
+        let close = input.indexOf("--", from);
+        if (close >= 0 && input[close + 2] != ">") {
+          COMMENT_END.lastIndex = close;
+          close = COMMENT_END.exec(input)?.index ?? -1;
+        }
+        const data = input.slice(from, close < 0 ? input.length : close);
+        index =
+          close < 0 ? input.length : close + (input[close + 2] == ">" ? 3 : 4);
+        setPosition(start, index - 1);
+        // Drop a partial "--!>" at the end of the input in HTML.
         emitComment(
-          commentEnd || xmlMode ? comment : comment.replace(/-(-!?)?$/, ""),
+          close >= 0 || xmlMode ? data : data.replace(/-(-!?)?$/, ""),
         );
-      } else if (cdata != null) {
-        if (xmlMode || (cdataEnd && recognizeCDATA)) {
-          if (cdataEnd || cdata) {
+      } else if (other == "!" && input.startsWith("[CDATA[", index)) {
+        const from = index + 7;
+        const close = input.indexOf("]]>", from);
+        const closed = close >= 0;
+        const cdata = input.slice(from, closed ? close : input.length);
+        index = closed ? close + 3 : input.length;
+        setPosition(start, index - 1);
+        if (xmlMode || (closed && recognizeCDATA)) {
+          if (closed || cdata) {
             handler.oncdatastart?.();
-            // The text is after "<![CDATA["
-            setPosition(start + 9, start + 8 + cdata.length);
+            setPosition(from, from + cdata.length - 1);
             handler.ontext?.(cdata);
             setPosition(start, index - 1);
             handler.oncdataend?.();
           }
-        } else if (cdataEnd && foreignContext) {
+        } else if (closed && foreignContext) {
           handler.ontext?.(cdata);
         } else {
-          emitComment(`[CDATA[${cdata}${cdataEnd && "]]"}`);
+          emitComment(`[CDATA[${cdata}${closed ? "]]" : ""}`);
         }
-      } else if (bogusEndTag != null) {
-        // "</>" is ignored
-        if (bogusEndTag) emitComment(bogusEndTag);
-      } else if (instruction != null) {
-        if (!xmlMode) {
-          emitComment(`?${instruction}`);
-        } else if (instructionEnd) {
-          // Unlike in htmlparser2, the data ends with "?", so that it's
-          // serialized back as it was
+      } else {
+        let search = index;
+        // In XML the ">" in "<!>" or "<!->" is part of the declaration.
+        if (xmlMode && other == "!") {
+          if (input[search] == "-") search++;
+          if (input[search] == ">") search++;
+        }
+        const delimiter = xmlMode && other == "?" ? "?>" : ">";
+        const close = input.indexOf(delimiter, search);
+        const data = input.slice(index, close < 0 ? input.length : close);
+        index = close < 0 ? input.length : close + delimiter.length;
+        setPosition(start, index - 1);
+        if (closing) {
+          // "</>" is ignored
+          if (data) emitComment(data);
+        } else if (!xmlMode && (other == "?" || !/^doctype/i.test(data))) {
+          emitComment(other == "?" ? "?" + data : data);
+        } else if (close >= 0) {
+          // Keep the final "?" of XML processing instructions for serialization.
           handler.onprocessinginstruction?.(
-            "?" + lowerCase(xmlDirectiveName(instruction), lowerCaseTags),
-            `?${instruction}?`,
+            other +
+              lowerCase(
+                xmlMode ? xmlDirectiveName(data) : data.slice(0, 7),
+                lowerCaseTags,
+              ),
+            input.slice(start + 1, index - 1),
           );
         }
-      } else if (!xmlMode && !/^doctype/i.test(declaration)) {
-        // A declaration: in HTML, anything but DOCTYPE is a comment
-        emitComment(declaration);
-      } else if (declarationEnd) {
-        // In HTML the name is the first seven letters ("doctype")
-        handler.onprocessinginstruction?.(
-          "!" +
-            lowerCase(
-              xmlMode ? xmlDirectiveName(declaration) : declaration.slice(0, 7),
-              lowerCaseTags,
-            ),
-          "!" + declaration,
-        );
       }
       continue;
     }
@@ -433,9 +438,8 @@ const run = (parser, handler, options, input) => {
       if (close < 0) break;
       index = close + 1;
       setPosition(start, close);
-      if (!tag || textOnly) pop();
+      if (!tag) pop();
       else closeTag(tagName(tag));
-      textOnly = null;
       continue;
     }
 
@@ -515,7 +519,7 @@ const run = (parser, handler, options, input) => {
 
     // The parent's context determines how to parse the text (e.g. <title>
     // inside <svg> contains markup even though it switches back to HTML).
-    textOnly =
+    const textOnly =
       !xmlMode &&
       !foreignContext &&
       TEXT_ONLY.get(lowerCase(name, !lowerCaseTags));
@@ -530,13 +534,29 @@ const run = (parser, handler, options, input) => {
 
     if (textOnly) {
       let textEnd = input.length;
+      let close = -1;
       const endTagRegExp = textOnly._end;
       if (endTagRegExp) {
-        endTagRegExp.lastIndex = index;
-        textEnd = endTagRegExp.exec(input)?.index ?? textEnd;
+        // Skip text before the first possible end tag, e.g. inline CSS.
+        const lt = input.indexOf("<", index);
+        if (lt >= 0) {
+          endTagRegExp.lastIndex = lt;
+          if (endTagRegExp.test(input)) {
+            // The match is "</", the name and one delimiter (space, / or >).
+            // Save both positions before ontext can start another parse.
+            const delimiter = endTagRegExp.lastIndex - 1;
+            textEnd = delimiter - name.length - 2;
+            close = input.indexOf(">", delimiter);
+          }
+        }
       }
       text(index, textEnd, textOnly._raw);
-      index = textEnd;
+      if (close < 0) break;
+      // The match closes this element regardless of case. No need to
+      // scan the same end tag again in the main loop.
+      setPosition(textEnd, close);
+      index = close + 1;
+      pop();
     }
   }
 
@@ -774,17 +794,7 @@ const serialize = (dom, options = {}) => {
     } else if (type == "cdata") {
       output += `<![CDATA[${children[0].data}]]>`;
     } else if (data) {
-      // Only text that needs escaping is checked for being raw, which it is
-      // where it is when parsing HTML, in XML output too (HTML written with
-      // XML syntax). The names of the elements with raw text are shorter than
-      // 10 characters, so only that many are lowercased.
-      const escaped = escape(data, textChars);
-      output +=
-        escaped != data &&
-        !(mode & escapedModes) &&
-        TEXT_ONLY.get(parent?.name?.slice(0, 10).toLowerCase())?._raw
-          ? data
-          : escaped;
+      output += escape(data, textChars, !(mode & escapedModes) && parent);
     }
   }
 
@@ -852,22 +862,41 @@ const append = (node, next) => insert(next, node.parent, node, node.next);
 
 const prepend = (node, prev) => insert(prev, node.parent, node.prev, node);
 
-const find = (test, nodes, tagsOnly, limit) => {
-  if (isString(test)) {
-    const name = test;
-    test = (node) => node.name === name;
-  }
-
+const find = (test, nodes, tagsOnly, limit = Infinity) => {
   const result = [];
-  const stack = [nodes].flat().reverse();
+  if (limit <= 0) return result;
 
-  while (stack.length && !(result.length >= limit)) {
-    const node = stack.pop();
-    if (tagsOnly && !isTag(node)) continue;
-    if (test(node)) result.push(node);
-    const { children } = node;
-    if (children) {
-      for (let i = children.length; i--;) stack.push(children[i]);
+  // Read siblings in place for name searches. Predicates can edit the
+  // DOM, so keep a snapshot of each sibling list as we enter it.
+  const byName = isString(test);
+  const siblings = (list) => (byName ? list : list.slice());
+  const stack = [];
+  let list = isArray(nodes) ? siblings(nodes) : [nodes];
+  let i = 0;
+
+  while (true) {
+    if (i >= list.length) {
+      if (!stack.length) break;
+      i = stack.pop();
+      list = stack.pop();
+      continue;
+    }
+    let node = list[i++];
+    while (node && (!tagsOnly || isTag(node))) {
+      if (byName ? node.name === test : test(node)) {
+        if (result.push(node) >= limit) return result;
+      }
+      // Follow an only child directly, without copying its array or
+      // saving a position on the stack.
+      const { children } = node;
+      if (!children?.length) break;
+      if (children.length == 1) node = children[0];
+      else {
+        if (i < list.length) stack.push(list, i);
+        list = siblings(children);
+        i = 0;
+        break;
+      }
     }
   }
 
