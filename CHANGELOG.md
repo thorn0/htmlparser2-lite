@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0
+
+- `Parser` now passes a final `isImplied` boolean to `onopentag` and `onclosetag`, as in `htmlparser2` 12. It tells you whether the parser inferred the tag. Existing handlers can ignore the extra argument.
+
 ## 2.2.4
 
 - Faster parsing of comments, CDATA sections, XML processing instructions and text-only elements like `<script>` and `<style>`.
