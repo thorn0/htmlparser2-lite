@@ -186,9 +186,22 @@ export function findAll(
 ): DomTagNode[];
 
 export interface Handler {
-  onopentag?: (name: string, attribs: { [type: string]: string }) => void;
+  /**
+   * `isImplied` is true only for a start tag inferred from a stray
+   * `</p>` or `</br>` in HTML.
+   */
+  onopentag?: (
+    name: string,
+    attribs: { [type: string]: string },
+    isImplied: boolean,
+  ) => void;
   ontext?: (text: string) => void;
-  onclosetag?: (text: string) => void;
+  /**
+   * `isImplied` is false only for a matching end tag. It is true for void
+   * and self-closing elements and closes triggered by a start tag, an
+   * ancestor's end tag or the end of the input.
+   */
+  onclosetag?: (name: string, isImplied: boolean) => void;
   onprocessinginstruction?: (name: string, data: string) => void;
   oncomment?: (data: string) => void;
   oncdatastart?: () => void;

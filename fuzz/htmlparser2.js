@@ -1,6 +1,5 @@
-// Differential fuzzer: random markup must give the same DOM as with
-// htmlparser2 12 (see htmlparser2-comparison.js). Reports the smallest inputs
-// that give different DOMs.
+// Compare DOMs and tag events (including isImplied) with htmlparser2 12.
+// Report the smallest inputs that differ. See htmlparser2-comparison.js.
 // Usage: node fuzz/htmlparser2.js [inputs] [seed]
 // Environment: BUNDLE (the build to test), MAX_FAILURES (default 15)
 const path = require("node:path");

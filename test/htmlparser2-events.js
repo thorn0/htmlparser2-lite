@@ -10,7 +10,7 @@ require("./fake-dom.cjs");
 
 const dir = path.join(__dirname, "fixtures/htmlparser2/Events");
 
-// Format: event name: number of arguments
+// Number of arguments in the 3.x fixtures, which predate isImplied.
 const EVENTS = {
   cdatastart: 0,
   cdataend: 0,

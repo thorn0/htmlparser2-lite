@@ -1,5 +1,5 @@
-// Random markup gives the same DOM as with htmlparser2 12, except for the
-// intended differences (see fuzz/htmlparser2-comparison.js)
+// Compare DOMs and tag events with htmlparser2 12, except for the intended
+// differences (see fuzz/htmlparser2-comparison.js).
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const lib = require("../dist/htmlparser2-lite");

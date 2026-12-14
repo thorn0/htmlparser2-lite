@@ -249,12 +249,11 @@ const run = (parser, handler, options, input) => {
   const isOpen = (name) =>
     openCounts?.[name] || stack.lastIndexOf(name, UNCOUNTED_DEPTH - 1) >= 0;
 
-  const pop = () => {
+  const pop = (isImplied) => {
     const name = stack.pop();
     if (stack.length >= UNCOUNTED_DEPTH) openCounts[name]--;
     if (foreignContext != null) foreignContext = foreignContexts.pop();
-    handler.onclosetag?.(name);
-    return name;
+    handler.onclosetag?.(name, isImplied);
   };
 
   // Lowercases the name (if enabled) and, in HTML, restores the case of SVG
@@ -274,11 +273,12 @@ const run = (parser, handler, options, input) => {
 
   const closeTag = (name) => {
     if (isOpen(name)) {
-      // Close the intervening elements and the matching one.
-      while (pop() !== name);
+      // Only the matching element has an explicit end tag.
+      while (stack.at(-1) !== name) pop(true);
+      pop(false);
     } else if (!xmlMode && (name == "p" || name == "br")) {
-      handler.onopentag?.(name, {});
-      handler.onclosetag?.(name);
+      handler.onopentag?.(name, {}, true);
+      handler.onclosetag?.(name, false);
     }
   };
 
@@ -438,7 +438,7 @@ const run = (parser, handler, options, input) => {
       if (close < 0) break;
       index = close + 1;
       setPosition(start, close);
-      if (!tag) pop();
+      if (!tag) pop(false);
       else closeTag(tagName(tag));
       continue;
     }
@@ -500,7 +500,7 @@ const run = (parser, handler, options, input) => {
       // Elements closed implicitly by this tag end right before it
       setPosition(start, start - 1);
       const closes = IMPLIED_CLOSE.get(name);
-      while (closes?.has(stack.at(-1))) pop();
+      while (closes?.has(stack.at(-1))) pop(true);
     }
     setPosition(start, index - 1);
 
@@ -511,9 +511,9 @@ const run = (parser, handler, options, input) => {
       xmlMode || isVoid
         ? undefined
         : (FOREIGN_CONTEXTS.get(name) ?? foreignContext);
-    handler.onopentag?.(name, attribs);
+    handler.onopentag?.(name, attribs, false);
     if (isVoid || (slash && (xmlMode || recognizeSelfClosing || context))) {
-      handler.onclosetag?.(name);
+      handler.onclosetag?.(name, true);
       continue;
     }
 
@@ -556,13 +556,13 @@ const run = (parser, handler, options, input) => {
       // scan the same end tag again in the main loop.
       setPosition(textEnd, close);
       index = close + 1;
-      pop();
+      pop(false);
     }
   }
 
   // Elements still open end at the end of the input
   setPosition(input.length, input.length - 1);
-  while (stack.length) pop();
+  while (stack.length) pop(true);
   handler.onend?.();
 };
 

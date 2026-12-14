@@ -1,4 +1,4 @@
-// Compares the DOMs of this library and of htmlparser2 12 (with the
+// Compares DOMs and tag events with htmlparser2 12 (with the
 // implied-close fixes made after 12.0.0), except for the intended differences
 // listed in README.md. Used by fuzz/htmlparser2.js and test/htmlparser2.js.
 const { registerHooks } = require("node:module");
@@ -189,20 +189,38 @@ module.exports = (lib) => {
       children: children && simplify(children, lite),
     }));
 
-  // A description of how the DOMs differ, or of the error thrown, if any
+  // The DOM doesn't record which opens and closes were implied. Compare
+  // them in order, independently of how the parsers split text events.
+  const tagEvents = (Parser, input, options) => {
+    const events = [];
+    new Parser(
+      {
+        onopentag(name, attribs, isImplied) {
+          events.push(["open", name, isImplied]);
+        },
+        onclosetag(name, isImplied) {
+          events.push(["close", name, isImplied]);
+        },
+      },
+      options,
+    ).end(input);
+    return JSON.stringify(events);
+  };
+
+  // A description of the first difference, or of the error thrown, if any
   const difference = (input, options) => {
     let expected;
     let actual;
     try {
+      const upstreamOptions = { decodeEntities: false, ...options };
       expected = JSON.stringify(
-        simplify(
-          htmlparser2.parseDocument(input, {
-            decodeEntities: false,
-            ...options,
-          }).children,
-        ),
+        simplify(htmlparser2.parseDocument(input, upstreamOptions).children),
       );
       actual = JSON.stringify(simplify(lib.parse(input, options), true));
+      if (expected == actual) {
+        expected = tagEvents(htmlparser2.Parser, input, upstreamOptions);
+        actual = tagEvents(lib.Parser, input, options);
+      }
     } catch (error) {
       return { threw: true, message: `  threw ${error.stack}` };
     }

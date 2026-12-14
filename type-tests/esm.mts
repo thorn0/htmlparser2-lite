@@ -26,9 +26,15 @@ htmlparser.remove(
   dom,
 );
 
+const implied: boolean[] = [];
 const parser = new htmlparser.Parser({
-  onopentag(name, attribs) {
+  onopentag(name, attribs, isImplied) {
+    implied.push(isImplied);
     console.log(name, attribs.id, parser.startIndex, parser.endIndex);
+  },
+  onclosetag(name, isImplied) {
+    implied.push(isImplied);
+    console.log(name);
   },
 });
 parser.end("<p id=1>text");

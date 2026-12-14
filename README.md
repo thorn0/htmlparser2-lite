@@ -25,6 +25,30 @@ Also works with `require("htmlparser2-lite")`, AMD, and as a `<script>` that def
 </script>
 ```
 
+### Parser events
+
+Use `Parser` to receive events without building a DOM. As in `htmlparser2` 12, both tag callbacks receive a final boolean argument, `isImplied`. Handlers that don't need it can omit it.
+
+```js
+import { Parser } from "htmlparser2-lite";
+
+new Parser({
+  onopentag(name, attribs, isImplied) {
+    console.log("open", name, isImplied);
+  },
+  onclosetag(name, isImplied) {
+    console.log("close", name, isImplied);
+  },
+}).end("<p><b></p>");
+// open p false
+// open b false
+// close b true
+// close p false
+```
+
+- `onopentag(name, attribs, isImplied)` receives `false` for an explicit start tag. In HTML, a stray `</p>` or `</br>` produces an open with `true` and empty attributes, followed by a close with `false`.
+- `onclosetag(name, isImplied)` receives `false` only for the element matched by an explicit end tag. It receives `true` when a start tag, an ancestor's end tag or the end of the input closes the element. Void elements like `<br>` and recognized self-closing tags like `<x/>` in XML also close with `true`. In ordinary HTML the slash in `<x/>` is ignored unless `recognizeSelfClosing` is enabled.
+
 ## Options
 
 `parse(markup, options)` and `new Parser(handler, options)`:
@@ -89,7 +113,7 @@ To serialize a decoded DOM, pass `decodeEntities: true` to `serialize` as well. 
 
 ## Includes
 
-- `Parser`: [`htmlparser2`](https://github.com/fb55/htmlparser2) 3.x's parser with the same events and options
+- `Parser`: [`htmlparser2`](https://github.com/fb55/htmlparser2) 3.x's parser API with the [`isImplied` argument](#parser-events) of `htmlparser2` 12
 - `parse`: builds a DOM compatible with [`domhandler`](https://github.com/fb55/domhandler) 2.x (except that in XML mode, `<script>` and `<style>` elements have the type `tag`, like in later versions)
 - `serialize`: [`dom-serializer`](https://github.com/cheeriojs/dom-serializer) with a fix for [#26](https://github.com/cheeriojs/dom-serializer/issues/26)
 - The most useful parts of [`domutils`](https://github.com/fb55/domutils)
@@ -128,6 +152,7 @@ The parsing rules are those of `htmlparser2` 12, which follows the HTML spec mor
 - Text comes in one `ontext` event up to the next markup, including any `<` that doesn't start markup. htmlparser2 can split it, e.g. at such a `<`.
 - With `lowerCaseTags: false`, the end tag that ends the text of `<script>`, `<style>` etc. closes the element whatever the case of their names (e.g. `</style>` closes `<STYLE>`). In htmlparser2, the markup after it is then inside the element.
 - In XML, `</` followed by `/` is text. htmlparser2 makes `<//x>` the comment `/x`.
+- In XML, `/>` always closes the element here. In htmlparser2, explicitly setting `recognizeSelfClosing: false` disables this even in XML.
 
 ## Security
 
@@ -167,7 +192,7 @@ The current `htmlparser2` on Bundlephobia: https://bundlephobia.com/result?p=htm
 - `yarn test`: runs the tests against the built files, including small seeded versions of the fuzzers (`test/round-trip.js`, `test/htmlparser2.js`)
 - `yarn fuzz`: runs the fuzzers against the built files, which report the smallest inputs that fail:
   - `node fuzz/round-trip.js [inputs] [seed]`: markup parsed, serialized and parsed again must give the same DOM
-  - `node fuzz/htmlparser2.js [inputs] [seed]`: markup must give the same DOM as with `htmlparser2` 12, except for the [differences](#differences-from-htmlparser2-12)
+  - `node fuzz/htmlparser2.js [inputs] [seed]`: markup must give the same DOM and sequence of open and close events (including `isImplied`) as with `htmlparser2` 12, except for the [differences](#differences-from-htmlparser2-12)
 
 ## Releases
 

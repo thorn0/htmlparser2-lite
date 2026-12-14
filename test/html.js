@@ -670,8 +670,8 @@ describe("the end of the input", () => {
 
   test("unterminated start tag emits no events", () => {
     assert.deepEqual(events("<a><b c"), [
-      ["opentag", "a", {}],
-      ["closetag", "a"],
+      ["opentag", "a", {}, false],
+      ["closetag", "a", true],
       ["end"],
     ]);
   });
@@ -1206,12 +1206,83 @@ describe("options", () => {
 describe("Parser", () => {
   test("events", () => {
     assert.deepEqual(events("<a href=x>b</a><br><!--c-->"), [
-      ["opentag", "a", { href: "x" }],
+      ["opentag", "a", { href: "x" }, false],
       ["text", "b"],
-      ["closetag", "a"],
-      ["opentag", "br", {}],
-      ["closetag", "br"],
+      ["closetag", "a", false],
+      ["opentag", "br", {}, false],
+      ["closetag", "br", true],
       ["comment", "c"],
+      ["end"],
+    ]);
+  });
+
+  test("stray </p> and </br> imply only the open tag in HTML", () => {
+    const input = "</p></br></other>";
+    assert.deepEqual(events(input), [
+      ["opentag", "p", {}, true],
+      ["closetag", "p", false],
+      ["opentag", "br", {}, true],
+      ["closetag", "br", false],
+      ["end"],
+    ]);
+    assert.deepEqual(events(input, { xmlMode: true }), [["end"]]);
+  });
+
+  test("closes implied by start tags, ancestor end tags and EOF", () => {
+    assert.deepEqual(events("<p><div><b><i></DIV><ul><li>"), [
+      ["opentag", "p", {}, false],
+      ["closetag", "p", true],
+      ["opentag", "div", {}, false],
+      ["opentag", "b", {}, false],
+      ["opentag", "i", {}, false],
+      ["closetag", "i", true],
+      ["closetag", "b", true],
+      ["closetag", "div", false],
+      ["opentag", "ul", {}, false],
+      ["opentag", "li", {}, false],
+      ["closetag", "li", true],
+      ["closetag", "ul", true],
+      ["end"],
+    ]);
+  });
+
+  test("only recognized self-closing tags imply an immediate close", () => {
+    const input = "<x/><b></b></x>";
+    assert.deepEqual(events(input), [
+      ["opentag", "x", {}, false],
+      ["opentag", "b", {}, false],
+      ["closetag", "b", false],
+      ["closetag", "x", false],
+      ["end"],
+    ]);
+    for (const options of [{ recognizeSelfClosing: true }, { xmlMode: true }]) {
+      assert.deepEqual(events(input, options), [
+        ["opentag", "x", {}, false],
+        ["closetag", "x", true],
+        ["opentag", "b", {}, false],
+        ["closetag", "b", false],
+        ["end"],
+      ]);
+    }
+    assert.deepEqual(events("<svg><path/></svg><math/>"), [
+      ["opentag", "svg", {}, false],
+      ["opentag", "path", {}, false],
+      ["closetag", "path", true],
+      ["closetag", "svg", false],
+      ["opentag", "math", {}, false],
+      ["closetag", "math", true],
+      ["end"],
+    ]);
+  });
+
+  test("explicit and implied closes of text-only elements", () => {
+    assert.deepEqual(events("<script>x</SCRIPT ><style>y"), [
+      ["opentag", "script", {}, false],
+      ["text", "x"],
+      ["closetag", "script", false],
+      ["opentag", "style", {}, false],
+      ["text", "y"],
+      ["closetag", "style", true],
       ["end"],
     ]);
   });
@@ -1226,9 +1297,9 @@ describe("Parser", () => {
       "<a>t</a><!--c--><![CDATA[d]]><?pi?>",
     );
     assert.deepEqual(calls, [
-      ["onopentag", 2],
+      ["onopentag", 3],
       ["ontext", 1],
-      ["onclosetag", 1],
+      ["onclosetag", 2],
       ["oncomment", 1],
       ["oncdatastart", 0],
       ["ontext", 1],
@@ -1326,11 +1397,11 @@ describe("Parser", () => {
       ["text", "a < b <1 c"],
       ["comment", " d"],
       ["text", "e"],
-      ["opentag", "svg", {}],
+      ["opentag", "svg", {}, false],
       ["text", "f"],
       ["text", "g"],
       ["text", "h"],
-      ["closetag", "svg"],
+      ["closetag", "svg", true],
       ["end"],
     ]);
   });
