@@ -695,6 +695,15 @@ describe("decodeEntities", () => {
         0xfffd,
       ),
     );
+    // Malformed, adjacent, overflow, and Object.prototype-like references
+    const [edge] = parse(
+      "&#;&#x;&#X;&#12a;&#-1;&#+1;&#000065;&#99999999999999999999;&#123&amp;&#x12&gt;&toString;&amp",
+      xml,
+    );
+    assert.equal(
+      edge.data,
+      "&#;&#x;&#X;&#12a;&#-1;&#+1;A\uFFFD&#123&&#x12>&toString;&amp",
+    );
   });
 
   test("HTML mode needs a DOM or a function", () => {
@@ -1314,6 +1323,9 @@ describe("linear time", () => {
   );
   fast("normalizeWhitespace, text split by ignored end tags", (n) =>
     parse("a </x>".repeat(n), { normalizeWhitespace: true }),
+  );
+  fast("decodeXML, many ampersands before a semicolon", (n) =>
+    parse("&".repeat(n) + ";", { xmlMode: true, decodeEntities: true }),
   );
   fast("remove(many nodes, dom)", (n) => {
     const dom = parse("<a></a><b></b>".repeat(n / 2));

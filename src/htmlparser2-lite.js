@@ -119,22 +119,67 @@ const escape = (str, chars) => {
   return str;
 };
 
-const XML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-
-// Only references terminated with ";" are decoded in XML
-const decodeXML = (text) =>
-  text.replace(
-    /&(?:#(\d+|[xX][\da-fA-F]+)|(amp|lt|gt|quot|apos));/g,
-    (reference, number, name) => {
-      if (name) return XML_ENTITIES[name];
-      // Number() parses "0x..." as hexadecimal and "0..." as decimal
-      const codePoint = +`0${number}`;
-      // `>> 11 == 27`: surrogates (0xd800 to 0xdfff)
-      return !codePoint || codePoint > 0x10ffff || codePoint >> 11 == 27
-        ? "�"
-        : String.fromCodePoint(codePoint);
-    },
-  );
+// Only references terminated with ";" are decoded in XML. Scans directly to
+// avoid per-match regex callback overhead while staying linear in input length.
+const decodeXML = (text) => {
+  let out = "";
+  let last = 0;
+  let pos = 0;
+  let amp;
+  while ((amp = text.indexOf("&", pos)) >= 0) {
+    pos = amp + 1;
+    let decoded;
+    const c1 = text.charCodeAt(pos);
+    if (c1 == 35) {
+      let i = pos + 1;
+      const c2 = text.charCodeAt(i);
+      const hex = c2 == 120 || c2 == 88;
+      if (hex) i++;
+      const start = i;
+      let codePoint = 0;
+      let c;
+      while (i < text.length) {
+        c = text.charCodeAt(i);
+        let digit;
+        if (c >= 48 && c <= 57) digit = c - 48;
+        else if (hex && (c | 32) >= 97 && (c | 32) <= 102)
+          digit = (c | 32) - 87;
+        else break;
+        if (codePoint <= 0x10ffff)
+          codePoint = codePoint * (hex ? 16 : 10) + digit;
+        i++;
+      }
+      pos = i;
+      if (c == 59 && i > start) {
+        pos++;
+        // `>> 11 == 27`: surrogates (0xd800 to 0xdfff)
+        decoded =
+          !codePoint || codePoint > 0x10ffff || codePoint >> 11 == 27
+            ? "\uFFFD"
+            : String.fromCodePoint(codePoint);
+      }
+    } else if (c1 == 97) {
+      if (text.startsWith("mp;", pos + 1)) {
+        decoded = "&";
+        pos += 4;
+      } else if (text.startsWith("pos;", pos + 1)) {
+        decoded = "'";
+        pos += 5;
+      }
+    } else if ((c1 == 108 || c1 == 103) && text.startsWith("t;", pos + 1)) {
+      decoded = c1 == 108 ? "<" : ">";
+      pos += 3;
+    } else if (c1 == 113 && text.startsWith("uot;", pos + 1)) {
+      decoded = '"';
+      pos += 5;
+    }
+    if (decoded) {
+      out += text.slice(last, amp) + decoded;
+      last = pos;
+    }
+  }
+  return last ? out + text.slice(last) : text;
+};
 
 // An element in an inert document (nothing is loaded or run in it) and a
 // bounded cache shared across parses. Keys start with "true" or "false", so a
