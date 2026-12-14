@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.2
+
+- Browser entity decoding (`decodeEntities: true` in HTML mode) now shares a bounded cache across parses instead of rebuilding it on every call, and `create` is faster for common calls without attached donor nodes or nested arrays.
+
 ## 2.2.1
 
 - Faster parsing of HTML and XML, including short snippets. The parser scans tag and attribute names directly, skips repeated work for matching end tags and allocates less memory for shallow documents.
