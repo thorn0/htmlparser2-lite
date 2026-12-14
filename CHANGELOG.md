@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.4
+
+- Faster parsing of comments, CDATA sections, XML processing instructions and text-only elements like `<script>` and `<style>`.
+- `serialize` skips unnecessary escaping of raw text, especially useful for large inline scripts.
+- `findOne` by tag name is faster on long lists because it can stop at the first match without copying the remaining siblings.
+
 ## 2.2.3
 
 - Faster XML entity decoding (`xmlMode: true, decodeEntities: true`): `decodeXML` now scans references directly instead of running a regex callback per match.
