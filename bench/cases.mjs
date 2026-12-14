@@ -41,7 +41,10 @@ const cdata = `<![CDATA[${rows}]]>`;
 // Read a character too so the cost of flattening concatenated strings is included.
 const consume = (text) => text.length + text.charCodeAt(text.length - 1);
 
-module.exports = ({
+export const snippet = '<p>Hello <a href="/x">world</a>';
+export { page, mixed, feed, consume };
+
+export const cases = ({
   parse,
   Parser,
   serialize,
@@ -93,7 +96,7 @@ module.exports = ({
   }).end("<br>");
 
   return {
-    "parse/snippet": () => parse('<p>Hello <a href="/x">world</a>').length,
+    "parse/snippet": () => parse(snippet).length,
     "parse/text": () => parse(text)[0].data.length,
     "parse/page": () => parse(page).length,
     "parse/mixed": () => parse(mixed).length,

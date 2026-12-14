@@ -165,7 +165,7 @@ What `serialize` does ensure is that for a DOM returned by `parse` and not modif
 
 ## Performance
 
-On Node 24 with `decodeEntities: false` for both parsers, `htmlparser2-lite` builds a DOM about 2× to 2.8× as fast as `htmlparser2` 12 across HTML pages, templates, XML feeds and short snippets, parses events about 1.9× as fast, serializes at roughly the same speed as `dom-serializer`, and queries tags (`findAll`) about 3.5× to 5× as fast as `domutils`.
+On Node 24 with `decodeEntities: false` for both parsers, `htmlparser2-lite` built a DOM about 2–3× as fast as `htmlparser2` 12 and parsed events about twice as fast in the [benchmark suite](#benchmarks). Run `yarn bench:htmlparser2` to compare on your machine, including serialization with `dom-serializer` and tag queries with `domutils`.
 
 Time grows linearly with the size of the input for any markup, so even malicious HTML can't make parsing hang, and elements can be nested arbitrarily deep. The same goes for `serialize`, `remove` and `create` when they get many nodes at once, so pass all the nodes to remove in one call rather than removing them one by one.
 
@@ -203,6 +203,9 @@ yarn bench
 yarn bench --baseline HEAD
 yarn bench --baseline HEAD --size-only
 yarn bench --baseline v2.3.0 --filter "events/"
+yarn bench --baseline v2.3.0 --allocations
+yarn bench:htmlparser2
+yarn bench:browser --baseline v2.3.0
 ```
 
 `yarn bench` reports minified and gzipped sizes and time per operation for the UMD and ES module builds. It compiles the working copy of `src/htmlparser2-lite.js` and, with `--baseline`, the same file from a Git revision. Both use the current build settings. The command leaves `dist/` untouched.
@@ -212,6 +215,20 @@ Use `--size-only` to skip timing or `--filter` with a case-insensitive regular e
 Each format runs in four fresh Node processes with equal warmup for both builds. The runner alternates the order of the builds and reverses the workload order in half the processes. It skips the `events/flags` workload if either build lacks `isImplied`.
 
 Times are medians in microseconds per operation. The time change is the median of paired percentage changes within each process, then the median across processes. Positive means slower. The last column counts the processes where the working copy was faster. Repeat small or inconsistent differences on an idle machine before drawing conclusions.
+
+#### Allocations
+
+Use `--allocations` to estimate V8 heap bytes allocated per operation. The runner adds bytes reclaimed by garbage collection during a batch to the change in used heap. This includes temporary objects. It excludes memory outside the V8 heap. Positive changes mean more allocation. Small differences can come from the profiler itself.
+
+#### Comparing with htmlparser2
+
+`yarn bench:htmlparser2` uses the installed `htmlparser2` 12 as the baseline. Both parsers get the same inputs with entity decoding disabled. Event workloads construct a fresh parser per call. Serialization and queries use trees built in advance by each parser. The link query uses a tag name in lite and a predicate in `domutils`.
+
+#### Browser runs
+
+`yarn bench:browser` writes an offline page to `tmp/bench.html`. Open the printed URL in a browser and keep the tab in the foreground until it finishes. Each format runs four times with fresh copies of the bundles in the same tab. The page uses the same workloads and timing method as the Node runner, plus two cases for the browser's HTML entity decoder. The warm case reuses the same references in text and attributes. The cold case cycles through more distinct references than fit in the cache.
+
+Use `--filter` to select workloads or repeat `--html` to include local UTF-8 pages. Their contents are embedded as strings in the generated file and passed to `parse`. For example, to measure only browser entity decoding and a saved page, run `yarn bench:browser --baseline v2.3.0 --filter "browser/" --html page.html`.
 
 ## Releases
 
