@@ -711,8 +711,8 @@ const serialize = (dom, options = {}) => {
   const attributeChars = decodeEntities ? '&<"' : '"';
   const escapedModes = decodeEntities ? 3 : 1;
   let output = "";
-  // Pairs of nodes (or end tags) and modes, in reverse output order.
-  // Bit 1 means XML, bit 0 means SVG or MathML content.
+  // Nodes and their modes, in reverse output order. Bit 1 means XML,
+  // bit 0 means SVG or MathML content. End tags need only the string.
   const stack = [];
 
   // The given nodes are written as in the whole DOM: the nearest ancestor
@@ -738,13 +738,14 @@ const serialize = (dom, options = {}) => {
   }
 
   while (stack.length) {
-    let mode = stack.pop();
-    const node = stack.pop();
+    const entry = stack.pop();
+    const node = isString(entry) ? entry : stack.pop();
     if (isString(node)) {
       output += node;
       continue;
     }
 
+    let mode = entry;
     const { type, name, data, attribs, children, parent } = node;
 
     if (isTag(node)) {
@@ -769,7 +770,7 @@ const serialize = (dom, options = {}) => {
       } else {
         output += ">";
         if (mode || !VOID_ELEMENTS.has(name)) {
-          stack.push(`</${name}>`, 0);
+          stack.push(`</${name}>`);
         }
         for (let i = children?.length ?? 0; i--; ) {
           stack.push(children[i], childMode);

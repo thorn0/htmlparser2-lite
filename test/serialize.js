@@ -10,6 +10,16 @@ test("basic use case", () => {
   assert.equal(roundTrip("<div>z</div>"), "<div>z</div>");
 });
 
+test("closing nested elements preserves the mode of pending siblings", () => {
+  const nested = "<div>".repeat(4000);
+  const svg = "<svg><g><path/></g><circle/></svg>";
+  const dom = parse(`<main>${nested}</main>${svg}<br>`);
+  assert.equal(
+    serialize(dom),
+    `<main>${nested}${"</div>".repeat(4000)}</main>${svg}<br>`,
+  );
+});
+
 test("quotes in attributes", () => {
   assert.equal(roundTrip("<div a='\"'>z</div>"), '<div a="&quot;">z</div>');
 });
