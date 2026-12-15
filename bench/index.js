@@ -3,10 +3,12 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { parseArgs } = require("node:util");
 const compile = require("./builds.js");
+const local = require("./files.js");
 const { report, runCount } = require("./measure.mjs");
 
 const { values } = parseArgs({
   options: {
+    ...local.options,
     allocations: { type: "boolean" },
     control: { type: "boolean" },
     htmlparser2: { type: "boolean" },
@@ -27,7 +29,7 @@ const {
 } = values;
 if (help) {
   console.log(
-    "yarn bench [--baseline <git revision|npm:version> | --htmlparser2] [--filter <regexp>] [--size-only | --allocations] [--control]",
+    `yarn bench [--baseline <git revision|npm:version> | --htmlparser2] [--filter <regexp>] [--size-only | --allocations] [--control] ${local.usage}`,
   );
   process.exit(0);
 }
@@ -42,6 +44,8 @@ if (htmlparser2 && baseline) {
   throw Error("--htmlparser2 supplies its own baseline");
 }
 const builds = compile(baseline);
+const pages = sizeOnly ? [] : local.read(values);
+const input = JSON.stringify(pages);
 const compare = !!htmlparser2 || builds.length === 2;
 const count = runCount(compare && control ? 3 : 2);
 if (htmlparser2)
@@ -72,7 +76,7 @@ function benchmark(bundles) {
           filter,
           ...files,
         ],
-        { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+        { encoding: "utf8", input, stdio: ["pipe", "pipe", "inherit"] },
       );
       runs.push(JSON.parse(result));
       if (i === 0 && !Object.keys(runs[0]).length)
@@ -88,6 +92,11 @@ if (!sizeOnly) {
   console.log(
     `Node ${process.version} · ${process.platform} ${process.arch} · ${count} processes per format`,
   );
+  for (const [i, { name, kind, markup }] of pages.entries()) {
+    console.log(
+      `file-${i + 1}  ${name} (${kind.toUpperCase()}, ${markup.length} characters)`,
+    );
+  }
 }
 for (const [index, { file }] of builds[0].entries()) {
   const bundles = builds.map((build) => build[index]);

@@ -8,6 +8,7 @@ const {
 } = require("../bench/measure.mjs");
 const {
   cases,
+  fileCases,
   page,
   repeatedAttrs,
   uniqueAttrs,
@@ -127,6 +128,44 @@ test("transformations parse a fresh document and serialize the edits", () => {
   assert.equal(workloads["transform/html"](), html);
   assert.equal(workloads["transform/rss"](), rss);
   assert.equal(workloads["transform/svg"](), svg);
+});
+
+test("local documents support separate parsing, serialization and complete edits", () => {
+  const lib = require("../dist/htmlparser2-lite.js");
+  const html = '<p><a href="/a">a</a><a>b</a></p>';
+  const rss = "<rss>" + "<item/>".repeat(21) + "</rss>";
+  const svg = '<svg viewBox="0 0 2 2"><path stroke="red"/></svg>';
+  const pages = [
+    { kind: "html", markup: html },
+    { kind: "rss", markup: rss },
+    { kind: "svg", markup: svg },
+    { kind: "xml", markup: "<Example/>" },
+  ];
+  const work = fileCases(lib, pages);
+  assert.equal(work["parse/file-1"](), 1);
+  assert.equal(
+    work["transform/file-1"](),
+    html.replace('">', '" rel="noreferrer">'),
+  );
+  assert.equal(work["transform/file-2"](), rss.replace("<item/>", ""));
+  assert.equal(work["transform/file-3"](), svg.replace("red", "currentColor"));
+  assert.equal(work["serialize/file-1"](), html);
+  assert.equal(work["serialize/file-2"](), rss);
+  assert.equal(work["serialize/file-3"](), svg);
+  assert.equal(work["serialize/file-4"](), "<Example/>");
+  assert.equal(work["transform/file-4"], undefined);
+  const browser = fileCases(lib, pages, true);
+  assert.equal(browser["browser/file-1"](), 1);
+  assert.equal(browser["browser/file-2-decoded"](), 1);
+  assert.equal(browser["transform/file-3"](), work["transform/file-3"]());
+});
+
+test("serialization includes a single element and distinct tag names", () => {
+  const workloads = cases(require("../dist/htmlparser2-lite.js"));
+  assert.equal(workloads["serialize/single"](), '<a href="/">Hello</a>');
+  const output = workloads["serialize/unique-tags"]();
+  assert.equal(new Set(output.match(/<t\d+>/g)).size, 1000);
+  assert.ok(output.endsWith("<t999>text</t999>"));
 });
 
 test("query benchmarks visit wide, deep and mixed trees", () => {

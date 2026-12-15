@@ -67,27 +67,71 @@ const cdata = `<![CDATA[${rows}]]>`;
 export const snippet = '<p>Hello <a href="/x">world</a>';
 export { page, mixed, feed, repeatedAttrs, uniqueAttrs };
 
-export const transforms = ({ parse, findAll, remove, serialize }) => ({
-  "transform/html": () => {
-    const dom = parse(page, html);
-    for (const link of findAll("a", dom)) {
-      link.attribs.href = "https://example.org" + link.attribs.href;
+function edits({ findAll, remove }) {
+  return {
+    html(dom) {
+      for (const link of findAll("a", dom)) {
+        if (link.attribs.href) link.attribs.rel = "noreferrer";
+      }
+    },
+    rss(dom) {
+      remove(findAll("item", dom).slice(20));
+    },
+    svg(dom) {
+      for (const path of findAll("path", dom)) {
+        path.attribs.stroke = "currentColor";
+      }
+    },
+  };
+}
+
+function transform({ parse, serialize }, markup, options, edit) {
+  return () => {
+    const dom = parse(markup, options);
+    edit(dom);
+    return serialize(dom, options);
+  };
+}
+
+export function fileCases(lib, pages, browser = false) {
+  const workloads = {};
+  const operations = edits(lib);
+  for (const [i, { markup, kind }] of pages.entries()) {
+    const name = `file-${i + 1}`;
+    const options = kind === "html" ? html : rawXml;
+    const parse = () => lib.parse(markup, options);
+    workloads[`${browser ? "browser" : "parse"}/${name}`] = () =>
+      parse().length;
+    if (browser) {
+      const decoded = { ...options, decodeEntities: true };
+      workloads[`browser/${name}-decoded`] = () =>
+        lib.parse(markup, decoded).length;
     }
-    return serialize(dom, html);
-  },
-  "transform/rss": () => {
-    const dom = parse(rss, rawXml);
-    remove(findAll("item", dom).slice(20));
-    return serialize(dom, rawXml);
-  },
-  "transform/svg": () => {
-    const dom = parse(svg, rawXml);
-    for (const path of findAll("path", dom)) {
-      path.attribs.stroke = "currentColor";
-    }
-    return serialize(dom, rawXml);
-  },
-});
+    let original;
+    workloads[`serialize/${name}`] = () =>
+      lib.serialize((original ??= parse()), options);
+    const edit = operations[kind];
+    if (edit)
+      workloads[`transform/${name}`] = transform(lib, markup, options, edit);
+  }
+  return workloads;
+}
+
+export function transforms(lib) {
+  const edit = edits(lib);
+  const { parse, findAll, serialize } = lib;
+  return {
+    "transform/html": () => {
+      const dom = parse(page, html);
+      for (const link of findAll("a", dom)) {
+        link.attribs.href = "https://example.org" + link.attribs.href;
+      }
+      return serialize(dom, html);
+    },
+    "transform/rss": transform(lib, rss, rawXml, edit.rss),
+    "transform/svg": transform(lib, svg, rawXml, edit.svg),
+  };
+}
 
 export const cases = ({
   parse,
@@ -103,6 +147,10 @@ export const cases = ({
   prependChild,
 }) => {
   const dom = parse(page);
+  const single = parse('<a href="/">Hello</a>');
+  const uniqueTags = parse(
+    Array.from({ length: 1000 }, (_, i) => `<t${i}>text</t${i}>`).join(""),
+  );
   const raw = parse(script);
   const nested = parse(deep);
   const feedDom = parse(feed, xml);
@@ -183,6 +231,8 @@ export const cases = ({
     "events/eof": events(deep),
     "events/flags": hasFlags && events(mixed, {}, true),
     "serialize/page": () => serialize(dom),
+    "serialize/single": () => serialize(single),
+    "serialize/unique-tags": () => serialize(uniqueTags),
     "serialize/feed": () => serialize(feedDom, xml),
     "serialize/escaped": () => serialize(escaped, xml),
     "serialize/script": () => serialize(raw),

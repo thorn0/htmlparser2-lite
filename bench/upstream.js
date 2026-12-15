@@ -1,8 +1,15 @@
-const { page, snippet, mixed, feed, transforms } = require("./cases.mjs");
+const {
+  page,
+  snippet,
+  mixed,
+  feed,
+  transforms,
+  fileCases,
+} = require("./cases.mjs");
 
 // Compare only operations supported by both libraries with identical inputs.
 // htmlparser2 returns a Document, whereas lite returns its children directly.
-module.exports = (lib, upstream) => {
+module.exports = (lib, upstream, pages = []) => {
   const { Parser, DomUtils } = lib;
   const html = { decodeEntities: false };
   const xml = { ...html, xmlMode: true };
@@ -47,5 +54,6 @@ module.exports = (lib, upstream) => {
     "serialize/page": () => api.serialize(dom, html),
     "findAll/links": () => api.findAll("a", dom).length,
     ...transforms(api),
+    ...fileCases(api, pages),
   };
 };

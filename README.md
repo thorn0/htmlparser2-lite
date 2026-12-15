@@ -219,7 +219,7 @@ Use `--baseline npm:<exact version>` in Node or the browser to compare against t
 
 Use `--size-only` to skip timing or `--filter` with a case-insensitive regular expression to run selected workloads. The build requires each gzipped bundle to stay below 6,000 bytes.
 
-Each `transform/` workload parses a fresh document, queries and edits it, then serializes it. The workloads rewrite HTML links, trim an RSS feed to 20 items, and recolor SVG paths. The runner compares the full output before timing.
+Each `transform/` workload parses a fresh document, queries and edits it, then serializes it. The built-in workloads rewrite HTML links, trim an RSS feed to 20 items, and recolor SVG paths. The runner compares the full output before timing.
 
 By default, each format runs in four fresh Node processes with equal warmup for both builds. The runner alternates the order of the builds and reverses the workload order in half the processes. It skips the `events/flags` workload if either build lacks `isImplied`.
 
@@ -243,15 +243,22 @@ After `yarn build`, run `yarn bench:memory` to profile the UMD bundle in Node. E
 
 `yarn bench:htmlparser2` uses the installed `htmlparser2` 12 as the baseline. Both parsers get the same inputs with entity decoding disabled. Event workloads construct a fresh parser per call. Serialization and queries use trees built in advance by each parser. The link query uses a tag name in lite and a predicate in `domutils`.
 
+#### Local files
+
+Both runners accept repeated `--html`, `--xml`, `--rss` and `--svg` flags for local UTF-8 files. The report maps each filename to a number. Use `--filter "file-"` to run only these workloads.
+
+```sh
+yarn bench --baseline v2.3.4 --control --filter "transform/file-" --html page.html --rss feed.rss --svg chart.svg
+yarn bench:browser --baseline v2.3.4 --filter "file-" --html page.html --xml data.xml
+```
+
+- `parse/file-N` measures parsing in Node. The browser reports `browser/file-N` and `browser/file-N-decoded` with entity decoding off and on.
+- `serialize/file-N` serializes an unedited DOM built before timing.
+- `transform/file-N` sets `rel="noreferrer"` on HTML links with a nonempty `href`, keeps the first 20 RSS items, or sets the stroke of SVG paths to `currentColor`. Generic XML files have no edit workload.
+
 #### Browser runs
 
 `yarn bench:browser` writes an offline page to `tmp/bench.html`. Open the printed URL in a browser and keep the tab in the foreground until it finishes. By default, each format runs four times with fresh copies of the bundles in the same tab. HTML entity benchmarks cover decimal, hexadecimal, named and mixed references in text and attributes. Warm cases repeat one input. Cold cases rotate through three disjoint sets of numeric references. `browser/unknown-new` cycles through more unknown names than the cache holds. `browser/unknown-repeat` repeats three unknown names.
-
-Use `--html` and `--xml` to include local UTF-8 files. Each file runs with entity decoding off and on. Both flags are repeatable.
-
-```sh
-yarn bench:browser --baseline v2.3.2 --filter "browser/file-" --html page.html --xml chart.svg --xml feed.rss
-```
 
 ## Releases
 

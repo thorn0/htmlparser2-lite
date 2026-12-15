@@ -1,4 +1,4 @@
-import { cases } from "cases";
+import { cases, fileCases } from "cases";
 import { buildOrder, measure, report, runCount } from "measure";
 
 const { baseline, control, filter, builds, pages } = JSON.parse(
@@ -55,14 +55,7 @@ function browserCases(lib) {
   workloads["browser/prose"] = () => decode(prose);
   workloads["browser/unknown-new"] = rotate(unknown);
   workloads["browser/unknown-repeat"] = () => decode(repeated);
-  for (const [i, { markup, xmlMode }] of pages.entries()) {
-    const raw = xmlMode ? { xmlMode } : undefined;
-    const decoded = { xmlMode, decodeEntities: true };
-    workloads[`browser/file-${i + 1}`] = () => lib.parse(markup, raw).length;
-    workloads[`browser/file-${i + 1}-decoded`] = () =>
-      lib.parse(markup, decoded).length;
-  }
-  return workloads;
+  return Object.assign(workloads, fileCases(lib, pages, true));
 }
 
 // Unique URLs give each run fresh module state, including the entity cache.
@@ -92,8 +85,8 @@ async function run() {
   const count = runCount(builds.length);
   output.textContent = navigator.userAgent + "\n";
   if (baseline) output.textContent += "Baseline " + baseline + "\n";
-  for (const [i, { name, markup, xmlMode }] of pages.entries()) {
-    output.textContent += `browser/file-${i + 1}  ${name} (${xmlMode ? "XML" : "HTML"}, ${markup.length} characters)\n`;
+  for (const [i, { name, markup, kind }] of pages.entries()) {
+    output.textContent += `file-${i + 1}  ${name} (${kind.toUpperCase()}, ${markup.length} characters)\n`;
   }
   for (const [index, { file }] of builds[0].entries()) {
     const runs = [];
