@@ -98,6 +98,7 @@ const xmlDirectiveName = (value) => value.split(/[\s/]/, 1)[0];
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 
 const escape = (str, chars, parent) => {
+  if (chars.length == 1 && !str.includes(chars)) return str;
   for (const char of chars) {
     let start = 0;
     let out = "";
@@ -724,6 +725,7 @@ const parse = (markup, options = DEFAULT_OPTIONS) => {
 
 const FOREIGN_MODE = 1;
 const XML_MODE = 2;
+const MAX_CACHED_TAGS = 32;
 
 const inContext = (mode, context) => {
   if (context == null) return mode;
@@ -768,6 +770,8 @@ const serialize = (dom, options = {}) => {
     stack.push(mode, node);
   }
 
+  let tags;
+  let reused = false;
   while (stack.length) {
     const node = stack.pop();
     if (isString(node)) {
@@ -776,16 +780,42 @@ const serialize = (dom, options = {}) => {
     }
 
     let mode = stack.pop();
-    const { type, name, data, attribs, children } = node;
+    const { type } = node;
 
     if (isTag(node)) {
+      const { name, attribs, children } = node;
+      const tag = tags?.get(name);
+      let context, isVoid, start, end;
+      if (tag) {
+        reused = true;
+        context = tag._context;
+        isVoid = tag._void;
+        start = tag._start;
+        end = tag._end;
+      } else {
+        context = FOREIGN_CONTEXTS.get(name);
+        isVoid = VOID_ELEMENTS.has(name);
+        start = `<${name}`;
+        end = `</${name}>`;
+        if (output && tags !== null) {
+          tags ??= new Map();
+          if (tags.size < MAX_CACHED_TAGS) {
+            tags.set(name, {
+              _context: context,
+              _void: isVoid,
+              _start: start,
+              _end: end,
+            });
+          } else if (!reused) tags = null;
+        }
+      }
+
       // The content of elements like <foreignObject> is HTML, while they are
       // still written as in SVG
-      const context = FOREIGN_CONTEXTS.get(name);
       if (context) mode |= FOREIGN_MODE;
       const childMode = inContext(mode, context);
 
-      output += `<${name}`;
+      output += start;
       for (const key in attribs) {
         const value = attribs[key];
         // A slash keeps a name like "=x" from being the value of the
@@ -799,24 +829,24 @@ const serialize = (dom, options = {}) => {
         output += spaceInSelfClosing ? " />" : "/>";
       } else {
         output += ">";
-        if (mode || !VOID_ELEMENTS.has(name)) {
-          stack.push(`</${name}>`);
-        }
+        if (mode || !isVoid) stack.push(end);
         for (let i = children?.length; i--; ) {
           stack.push(childMode, children[i]);
         }
       }
     } else if (type == "directive") {
-      output += `<${data}>`;
+      output += `<${node.data}>`;
     } else if (type == "comment") {
       // Escape ">" where it would end the comment early, as in the data of
       // "<![CDATA[-->" (a comment in HTML), where "<!-->" and "<!--->" also
       // do in HTML
       const commentEnd = mode & XML_MODE ? /(--!?)>/g : /(^-?|--!?)>/g;
-      output += `<!--${data.replace(commentEnd, "$1&gt;")}-->`;
+      output += `<!--${node.data.replace(commentEnd, "$1&gt;")}-->`;
     } else if (type == "cdata") {
-      output += `<![CDATA[${children[0].data}]]>`;
-    } else if (data) {
+      output += `<![CDATA[${node.children[0].data}]]>`;
+    } else {
+      const { data } = node;
+      if (!data) continue;
       const rawTextParent = mode & escapeRawTextModes ? null : node.parent;
       output += escape(data, textChars, rawTextParent);
     }

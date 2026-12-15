@@ -20,6 +20,23 @@ test("closing nested elements preserves the mode of pending siblings", () => {
   );
 });
 
+test("repeated names follow the current HTML or SVG context", () => {
+  const markup =
+    '<div><path id="a"></path><br><svg><path id="b"/><br/>' +
+    "<foreignObject><path></path><br></foreignObject></svg><br></div>";
+  assert.equal(roundTrip(markup), markup);
+});
+
+test("serialization preserves repeated and distinct XML names in one tree", () => {
+  const xml = { xmlMode: true };
+  const names = Array.from({ length: 100 }, (_, i) => `<t${i}/>`).join("");
+  const items = "<item><constructor/><__proto__/></item>".repeat(3);
+  for (const body of [items + names, names + items]) {
+    const markup = `<root>${body}<t99>last</t99></root>`;
+    assert.equal(serialize(parse(markup, xml), xml), markup);
+  }
+});
+
 test("XML escaping survives transitions into and out of foreign content", () => {
   const dom = parse(
     "<svg><foreignObject><script>a<b</script><br></foreignObject><path/></svg>",
