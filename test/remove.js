@@ -25,6 +25,47 @@ describe("htmlparser.remove", () => {
     assert.equal(dom[0].children.length, 1);
   });
 
+  test("removing a child leaves unrelated roots and the child's links intact", () => {
+    const dom = htmlparser.parse("<p><a></a><b></b><i></i></p><hr>");
+    const [parent, hr] = dom;
+    const children = parent.children;
+    const [a, b, i] = children;
+    htmlparser.remove(b, dom);
+    assert.deepEqual(dom, [parent, hr]);
+    assert.equal(parent.children, children);
+    assert.deepEqual(children, [a, i]);
+    assert.equal(a.next, i);
+    assert.equal(i.prev, a);
+    assert.equal(b.parent, parent);
+    assert.equal(b.prev, a);
+    assert.equal(b.next, i);
+  });
+
+  test("removes every occurrence of a single node", () => {
+    const [a, b, c] = htmlparser.parse("<a></a><b></b><c></c>");
+    const dom = [a, b, b, c, b];
+    htmlparser.remove(b, dom);
+    assert.deepEqual(dom, [a, c]);
+    assert.equal(a.next, c);
+    assert.equal(c.prev, a);
+  });
+
+  test("removes nested batches across parents with repeated targets", () => {
+    const dom = htmlparser.parse(
+      "<p><a></a>BC<i></i>D</p><div>EF<b></b></div>",
+    );
+    const [p, div] = dom;
+    const [a, bc, i, d] = p.children;
+    const [ef, b] = div.children;
+    htmlparser.remove([i, [ef, [bc, i]]], dom);
+    assert.deepEqual(dom, [p, div]);
+    assert.deepEqual(p.children, [a, d]);
+    assert.equal(a.next, d);
+    assert.equal(d.prev, a);
+    assert.deepEqual(div.children, [b]);
+    assert.equal(b.prev, null);
+  });
+
   test("can remove multiple nodes", () => {
     const dom = htmlparser.parse("<a></a><b></b><a></a>");
     assert.equal(dom.length, 3);

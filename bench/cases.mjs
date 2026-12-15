@@ -72,6 +72,7 @@ export const cases = ({
   create,
   remove,
   appendChild,
+  prependChild,
 }) => {
   const dom = parse(page);
   const raw = parse(script);
@@ -85,6 +86,8 @@ export const cases = ({
   );
   const [list] = parse(`<ul>${rows}</ul>`);
   const item = create("li", "new");
+  const batch = Array.from({ length: 4 }, () => create("li"));
+  let batchList;
   const titleLength = (markup, options) =>
     parse(markup, options)[0].children[0].children[0].children[0].data.length;
 
@@ -159,6 +162,17 @@ export const cases = ({
       appendChild(list, item);
       remove(item);
       return list.children.length;
+    },
+    "edit/prepend-remove": () => {
+      prependChild(list, item);
+      remove(item);
+      return list.children.length;
+    },
+    "edit/remove-batch": () => {
+      batchList ??= parse(`<ul>${"<li></li>".repeat(10000)}</ul>`)[0];
+      for (const node of batch) appendChild(batchList, node);
+      remove(batch);
+      return batchList.children.length;
     },
   };
 };

@@ -12,6 +12,15 @@ test("RSS and SVG workloads consume raw and decoded titles", () => {
   assert.equal(workloads["parse/svg-decoded"](), "Day 0 — A & B".length);
 });
 
+test("removal benchmarks restore the list between iterations", () => {
+  const workloads = cases(require("../dist/htmlparser2-lite.js"));
+  for (let i = 0; i < 2; i++) {
+    assert.equal(workloads["edit/append-remove"](), 1000);
+    assert.equal(workloads["edit/prepend-remove"](), 1000);
+    assert.equal(workloads["edit/remove-batch"](), 10000);
+  }
+});
+
 test("the htmlparser2 workloads produce matching checksums", () => {
   const baseline = upstream(require("htmlparser2"), true);
   const current = upstream(require("../dist/htmlparser2-lite.js"), false);

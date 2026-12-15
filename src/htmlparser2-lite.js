@@ -826,12 +826,25 @@ const unlink = (nodes, dom) => {
   }
   for (const list of lists) {
     let length = 0;
-    for (const node of list) if (!removed.has(node)) list[length++] = node;
+    if (nodes.length == 1) {
+      length = list.indexOf(nodes[0]);
+      if (length < 0) continue;
+      if (list.indexOf(nodes[0], length + 1) < 0) {
+        list.splice(length, 1);
+        continue;
+      }
+    } else {
+      while (length < list.length && !removed.has(list[length])) length++;
+    }
+    for (let i = length + 1; i < list.length; i++) {
+      if (!removed.has(list[i])) list[length++] = list[i];
+    }
     list.length = length;
   }
 };
 
-const remove = (nodes, dom) => unlink([nodes].flat(Infinity), dom);
+const remove = (nodes, dom) =>
+  unlink(isArray(nodes) ? nodes.flat(Infinity) : [nodes], dom);
 
 const replace = (node, replacement, dom) => {
   const { parent, prev, next } = node;
