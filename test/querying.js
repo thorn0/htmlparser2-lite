@@ -81,3 +81,32 @@ test("filterNodes stops at its limit across levels and roots", () => {
     );
   }
 });
+
+test("nested searches and edits preserve each active sibling snapshot", () => {
+  const dom = htmlparser.parse(
+    "<div><a></a><b></b></div><section><c><d></d><e></e></c><f></f></section><i></i>",
+  );
+  const result = htmlparser.findAll((node) => {
+    if (node.name === "c") {
+      assert.equal(htmlparser.findOne("e", dom).name, "e");
+      htmlparser.remove(node.next);
+      htmlparser.appendChild(node.parent, htmlparser.create("new"));
+    }
+    if (node.name === "d") htmlparser.remove(node);
+    return true;
+  }, dom);
+  assert.deepEqual(
+    result.map((node) => node.name),
+    ["div", "a", "b", "section", "c", "d", "e", "f", "i"],
+  );
+});
+
+test("single matches keep the return type of each query", () => {
+  const dom = htmlparser.parse("<div>text</div>");
+  const match = () => true;
+  assert.equal(htmlparser.findOne(match, dom), dom[0]);
+  assert.equal(htmlparser.findOne("missing", dom), null);
+  assert.deepEqual(htmlparser.findAll(match, dom), [dom[0]]);
+  assert.deepEqual(htmlparser.filterNodes(match, dom, 1), [dom[0]]);
+  assert.deepEqual(htmlparser.filterNodes(match, dom[0], 1), [dom[0]]);
+});

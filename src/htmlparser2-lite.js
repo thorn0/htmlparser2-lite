@@ -872,20 +872,21 @@ const append = (node, next) => insert(next, node.parent, node, node.next);
 const prepend = (node, prev) => insert(prev, node.parent, node.prev, node);
 
 const find = (test, nodes, tagsOnly, limit = Infinity) => {
-  const result = [];
+  const result = tagsOnly && limit == 1 ? null : [];
   if (limit <= 0) return result;
 
   // Read siblings in place for name searches. Predicates can edit the
   // DOM, so keep a snapshot of each sibling list as we enter it.
   const byName = isString(test);
-  const siblings = (list) => (byName ? list : list.slice());
   const stack = [];
-  let list = isArray(nodes) ? siblings(nodes) : [nodes];
+  let spare;
+  let list = isArray(nodes) ? (byName ? nodes : nodes.slice()) : [nodes];
   let i = 0;
 
   while (true) {
     if (i >= list.length) {
       if (!stack.length) break;
+      spare = list;
       i = stack.pop();
       list = stack.pop();
       continue;
@@ -893,6 +894,7 @@ const find = (test, nodes, tagsOnly, limit = Infinity) => {
     let node = list[i++];
     while (node && (!tagsOnly || isTag(node))) {
       if (byName ? node.name === test : test(node)) {
+        if (!result) return node;
         if (result.push(node) >= limit) return result;
       }
       // Follow an only child directly, without copying its array or
@@ -902,7 +904,11 @@ const find = (test, nodes, tagsOnly, limit = Infinity) => {
       if (children.length == 1) node = children[0];
       else {
         if (i < list.length) stack.push(list, i);
-        list = siblings(children);
+        if (!byName && spare?.length === children.length) {
+          list = spare;
+          spare = null;
+          for (let j = 0; j < list.length; j++) list[j] = children[j];
+        } else list = byName ? children : children.slice();
         i = 0;
         break;
       }
@@ -963,7 +969,7 @@ const create = (name, ...definitions) => {
 
 const filterNodes = (test, nodes, limit) => find(test, nodes, false, limit);
 
-const findOne = (test, nodes) => find(test, nodes, true, 1)[0] ?? null;
+const findOne = (test, nodes) => find(test, nodes, true, 1);
 
 const findAll = (test, nodes) => find(test, nodes, true);
 
