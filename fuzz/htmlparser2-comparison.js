@@ -1,7 +1,10 @@
-// Compares DOMs and tag events with htmlparser2 12 (with the
+// Compares DOMs, text and tag events with htmlparser2 12 (with the
 // implied-close fixes made after 12.0.0), except for the intended differences
 // listed in README.md. Used by fuzz/htmlparser2.js and test/htmlparser2.js.
 const { registerHooks } = require("node:module");
+const { pick, randomTokens } = require("./random.js");
+const references = require("./references.js");
+require("../test/fake-dom.cjs");
 
 // The implied-close tables of htmlparser2's development version, which this
 // library follows (unreleased as of 12.0.0)
@@ -168,12 +171,38 @@ module.exports = (lib) => {
     { lowerCaseTags: false },
     { lowerCaseAttributeNames: false },
     { recognizeCDATA: true },
+    { decodeEntities: true },
+    { decodeEntities: true, xmlMode: true },
+  ];
+
+  const CONTEXTS = [
+    (s) => `<a href="?a=1${s}">${s}</a>`,
+    (s) => `<p title='${s}'>${s}`,
+    (s) => `<p data-x=${s}>${s}</p>`,
+    (s) => `<title>${s}</title><script>${s}</script>`,
+    (s) => `<textarea>${s}</textarea><![CDATA[${s}]]>`,
   ];
 
   // Terminates comments, CDATA, processing instructions, attribute values and
   // tags, so that the input doesn't end in the middle of one (where this
   // library drops what htmlparser2 partly turns into text)
   const SUFFIX = "-->]]>?>'\">";
+
+  function generate(next, options = pick(next, OPTIONS)) {
+    if (options.decodeEntities) {
+      const wrap = pick(next, CONTEXTS);
+      return {
+        options,
+        tokens: references(next),
+        render: (parts) => wrap(parts.join("")),
+      };
+    }
+    return {
+      options,
+      tokens: randomTokens(next, TOKENS, 14),
+      render: (parts) => parts.join("") + SUFFIX,
+    };
+  }
 
   // `lite`: unlike htmlparser2, this library keeps the final "?" in the data
   // of an XML processing instruction
@@ -189,17 +218,20 @@ module.exports = (lib) => {
       children: children && simplify(children, lite),
     }));
 
-  // The DOM doesn't record which opens and closes were implied. Compare
-  // them in order, independently of how the parsers split text events.
-  const tagEvents = (Parser, input, options) => {
+  const parserEvents = (Parser, input, options) => {
     const events = [];
     new Parser(
       {
         onopentag(name, attribs, isImplied) {
-          events.push(["open", name, isImplied]);
+          events.push(["open", name, attribs, isImplied]);
         },
         onclosetag(name, isImplied) {
           events.push(["close", name, isImplied]);
+        },
+        ontext(data) {
+          const last = events.at(-1);
+          if (last?.[0] === "text") last[1] += data;
+          else events.push(["text", data]);
         },
       },
       options,
@@ -218,8 +250,8 @@ module.exports = (lib) => {
       );
       actual = JSON.stringify(simplify(lib.parse(input, options), true));
       if (expected == actual) {
-        expected = tagEvents(htmlparser2.Parser, input, upstreamOptions);
-        actual = tagEvents(lib.Parser, input, options);
+        expected = parserEvents(htmlparser2.Parser, input, upstreamOptions);
+        actual = parserEvents(lib.Parser, input, options);
       }
     } catch (error) {
       return { threw: true, message: `  threw ${error.stack}` };
@@ -279,5 +311,5 @@ module.exports = (lib) => {
     return { original, unexpected };
   };
 
-  return { TOKENS, OPTIONS, SUFFIX, difference, withoutIntended, compare };
+  return { OPTIONS, generate, difference, withoutIntended, compare };
 };

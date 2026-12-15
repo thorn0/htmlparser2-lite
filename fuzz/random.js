@@ -17,27 +17,23 @@ const randomTokens = (next, tokens, maxLength) => {
   return Array.from({ length }, () => pick(next, tokens));
 };
 
-// Random token sequences from the command line: [inputs] [seed]
-const inputs = (tokens, maxLength = 14) => {
+// Random inputs from the command line: [inputs] [seed]
+const inputs = (generate) => {
   const count = Number(process.argv[2] || 20000);
   const seed = Number(process.argv[3] || Date.now() % 1e9);
   const next = random(seed);
   return {
     seed,
     count,
-    pick: (list) => pick(next, list),
     *[Symbol.iterator]() {
-      for (let i = 0; i < count; i++) {
-        yield randomTokens(next, tokens, maxLength);
-      }
+      for (let i = 0; i < count; i++) yield generate(next);
     },
   };
 };
 
-// Removes tokens one at a time while the input still fails, except for the
-// last `keep` ones
-const shrink = (tokens, fails, keep = 0) => {
-  for (let i = 0; i < tokens.length - keep; ) {
+// Removes tokens one at a time while the input still fails
+const shrink = (tokens, fails) => {
+  for (let i = 0; i < tokens.length;) {
     const shorter = tokens.toSpliced(i, 1);
     if (fails(shorter)) {
       tokens = shorter;
@@ -49,4 +45,4 @@ const shrink = (tokens, fails, keep = 0) => {
   return tokens;
 };
 
-module.exports = { random, randomTokens, inputs, shrink };
+module.exports = { random, pick, randomTokens, inputs, shrink };

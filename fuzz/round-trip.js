@@ -6,7 +6,7 @@
 // 14), PER_KIND (examples shown per kind, default 8)
 const path = require("node:path");
 const { decodeHTML, decodeHTMLAttribute } = require("entities");
-const { inputs, shrink } = require("./random.js");
+const { inputs, pick, randomTokens, shrink } = require("./random.js");
 
 const lib = require(
   path.resolve(
@@ -314,11 +314,14 @@ const check = (property, input, options) => {
   };
 };
 
-const generated = inputs(TOKENS, Number(process.env.MAX_TOKENS) || 14);
+const maxTokens = Number(process.env.MAX_TOKENS) || 14;
+const generated = inputs((next) => ({
+  tokens: randomTokens(next, TOKENS, maxTokens),
+  options: pick(next, PARSE_OPTIONS),
+}));
 const found = new Map();
 const counts = {};
-for (const tokens of generated) {
-  const options = generated.pick(PARSE_OPTIONS);
+for (const { tokens, options } of generated) {
   const input = tokens.join("");
   for (const property in PROPERTIES) {
     const failure = check(property, input, options);

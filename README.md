@@ -150,6 +150,7 @@ The parsing rules are those of `htmlparser2` 12, which follows the HTML spec mor
 - The data of an XML processing instruction includes the final `?` (e.g. `?xml version="1.0"?`), so that it's serialized as it was.
 - `startIndex` and `endIndex` are the exact range of each node's markup, and an element closed implicitly by a start tag ends right before that tag. In htmlparser2, the ranges are off in some cases.
 - Text comes in one `ontext` event up to the next markup, including any `<` that doesn't start markup. htmlparser2 can split it, e.g. at such a `<`.
+- In `<title>` and `<textarea>`, `decodeEntities` also decodes references after a partial end tag. For example, `<title><&amp;</title>` gives `<&` here and `<&amp;` in htmlparser2 12.0.0.
 - With `lowerCaseTags: false`, the end tag that ends the text of `<script>`, `<style>` etc. closes the element whatever the case of their names (e.g. `</style>` closes `<STYLE>`). In htmlparser2, the markup after it is then inside the element.
 - In XML, `</` followed by `/` is text. htmlparser2 makes `<//x>` the comment `/x`.
 - In XML, `/>` always closes the element here. In htmlparser2, explicitly setting `recognizeSelfClosing: false` disables this even in XML.
@@ -192,7 +193,8 @@ The current `htmlparser2` on Bundlephobia: https://bundlephobia.com/result?p=htm
 - `yarn test`: runs the tests against the built files, including small seeded versions of the fuzzers (`test/round-trip.js`, `test/htmlparser2.js`)
 - `yarn fuzz`: runs the fuzzers against the built files, which report the smallest inputs that fail:
   - `node fuzz/round-trip.js [inputs] [seed]`: markup parsed, serialized and parsed again must give the same DOM
-  - `node fuzz/htmlparser2.js [inputs] [seed]`: markup must give the same DOM and sequence of open and close events (including `isImplied`) as with `htmlparser2` 12, except for the [differences](#differences-from-htmlparser2-12)
+  - `node fuzz/htmlparser2.js [inputs] [seed]` compares DOMs, text and tag events (including `isImplied`) with `htmlparser2` 12, except for the [documented differences](#differences-from-htmlparser2-12). It tests HTML and XML with entity decoding on and off.
+- `node fuzz/browser.js [inputs] [seed]` writes `tmp/entities.html`. Open it to compare both built bundles with the browser's HTML decoder in text and attributes.
 
 ### Benchmarks
 

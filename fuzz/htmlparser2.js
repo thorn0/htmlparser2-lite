@@ -1,4 +1,4 @@
-// Compare DOMs and tag events (including isImplied) with htmlparser2 12.
+// Compare DOMs, text and tag events (including isImplied) with htmlparser2 12.
 // Report the smallest inputs that differ. See htmlparser2-comparison.js.
 // Usage: node fuzz/htmlparser2.js [inputs] [seed]
 // Environment: BUNDLE (the build to test), MAX_FAILURES (default 15)
@@ -10,34 +10,29 @@ const lib = require(
     process.env.BUNDLE || `${__dirname}/../dist/htmlparser2-lite.js`,
   ),
 );
-const { TOKENS, OPTIONS, SUFFIX, difference, withoutIntended, compare } =
+const { generate, difference, withoutIntended, compare } =
   require("./htmlparser2-comparison.js")(lib);
 
-const generated = inputs(TOKENS);
+const generated = inputs(generate);
 const maxFailures = Number(process.env.MAX_FAILURES) || 15;
 const seen = new Set();
 let intended = 0;
-for (const tokens of generated) {
+for (const { tokens, options, render } of generated) {
   if (seen.size >= maxFailures) break;
-  tokens.push(SUFFIX);
-  const options = generated.pick(OPTIONS);
-  const { original, unexpected } = compare(tokens.join(""), options);
+  const { original, unexpected } = compare(render(tokens), options);
   if (!unexpected) {
     if (original) intended++;
     continue;
   }
   // Errors stay errors while shrinking
   const threw = original?.threw;
-  const small = shrink(
-    tokens,
-    (shorter) => {
-      const input = shorter.join("");
-      return threw
-        ? difference(input, options)?.threw
-        : compare(input, options).unexpected;
-    },
-    1,
-  ).join("");
+  const reduced = shrink(tokens, (shorter) => {
+    const input = render(shorter);
+    return threw
+      ? difference(input, options)?.threw
+      : compare(input, options).unexpected;
+  });
+  const small = render(reduced);
   const key = small + JSON.stringify(options);
   if (seen.has(key)) continue;
   seen.add(key);
