@@ -70,10 +70,11 @@ addCloseRule("thead tbody tfoot", "thead tbody tfoot tr td th");
 // return except vertical tab. A tag name ends there, at "/" or ">",
 // or at the end of the input (charCodeAt returns NaN).
 const SLASH = 47;
+const LT = 60;
 const GT = 62;
 const EQ = 61;
 const isSpace = (c) => c == 32 || (c >= 9 && c <= 13 && c != 11);
-const isNameChar = (c) => c >= 0 && c != SLASH && c != GT && !isSpace(c);
+const isNameChar = (c) => c > GT || (c < GT && c != SLASH && !isSpace(c));
 const isDigit = (c) => c >= 48 && c <= 57;
 // Setting bit 5 maps ASCII uppercase letters to lowercase.
 const isLetter = (c) => (c | 32) >= 97 && (c | 32) <= 122;
@@ -332,7 +333,10 @@ const run = (parser, handler, options, input) => {
     let closing;
     let tag;
     let end;
-    while ((start = input.indexOf("<", start)) >= 0) {
+    while (
+      input.charCodeAt(start) == LT ||
+      (start = input.indexOf("<", start)) >= 0
+    ) {
       let from = start + 1;
       closing = input.charCodeAt(from) == SLASH;
       if (closing) {

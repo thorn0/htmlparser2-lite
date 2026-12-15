@@ -589,6 +589,18 @@ describe("HTML inside SVG and MathML", () => {
   }
 });
 
+test("unmatched < characters stay in the text around adjacent tags", () => {
+  assert.deepEqual(events("<<<a:b id-1=x></a:b><br><"), [
+    ["text", "<<"],
+    ["opentag", "a:b", { "id-1": "x" }, false],
+    ["closetag", "a:b", false],
+    ["opentag", "br", {}, false],
+    ["closetag", "br", true],
+    ["text", "<"],
+    ["end"],
+  ]);
+});
+
 describe("attributes", () => {
   test("vertical tab and non-breaking space are part of the tag name", () => {
     const [tag] = parse("<a\vb\u00a0c\fd>");
