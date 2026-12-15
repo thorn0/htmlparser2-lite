@@ -1,6 +1,11 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { measure, report } = require("../bench/measure.mjs");
+const {
+  buildOrder,
+  measure,
+  report,
+  runCount,
+} = require("../bench/measure.mjs");
 const { cases } = require("../bench/cases.mjs");
 const upstream = require("../bench/upstream.js");
 
@@ -47,4 +52,27 @@ test("reports pair samples before comparing runs", () => {
   ];
   assert.match(report(runs, true), /10\.000\s+10\.000\s+-50\.0%\s+2\/3/);
   assert.match(report(runs, true, true), /10\s+10\s+-50\.0%\s+2\/3/);
+});
+
+test("a baseline and control use all six load orders", () => {
+  assert.equal(runCount(1), 4);
+  assert.equal(runCount(2), 4);
+  const orders = Array.from({ length: runCount(3) }, (_, i) =>
+    buildOrder(i, 3).join(""),
+  );
+  assert.deepEqual(orders.sort(), ["012", "021", "102", "120", "201", "210"]);
+});
+
+test("the checksum includes the build between baseline and control", () => {
+  const variants = [1, 2, 1].map((n) => ({ example: () => n }));
+  assert.throws(() => [...measure(0, variants, "")], /different results/);
+});
+
+test("control reports the median absolute change between current copies", () => {
+  const runs = [90, 105, 180].map((n) => ({ example: [[200, 100, n]] }));
+  const result = report(runs, true, false, true);
+  assert.match(result, /A\/A/);
+  assert.match(result, /200\.000\s+100\.000\s+-50\.0%\s+3\/3\s+10\.0%/);
+  const copies = [{ example: [[40, 44], [20, 22]] }];
+  assert.match(report(copies, false, true, true), /example\s+30\s+10\.0%/);
 });

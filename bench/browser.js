@@ -7,6 +7,7 @@ const compile = require("./builds.js");
 const { values } = parseArgs({
   options: {
     baseline: { type: "string" },
+    control: { type: "boolean" },
     filter: { type: "string", default: "" },
     html: { type: "string", multiple: true, default: [] },
     xml: { type: "string", multiple: true, default: [] },
@@ -15,7 +16,7 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    "yarn bench:browser [--baseline <git revision>] [--filter <regexp>] [--html <file> ...] [--xml <file> ...]",
+    "yarn bench:browser [--baseline <git revision>] [--control] [--filter <regexp>] [--html <file> ...] [--xml <file> ...]",
   );
   process.exit(0);
 }
@@ -24,6 +25,7 @@ if (values.help) {
 // Treat HTML fixtures strictly as strings, even when they contain script tags.
 const config = {
   baseline: values.baseline,
+  control: values.control,
   filter: values.filter,
   builds: compile(values.baseline),
   pages: ["html", "xml"].flatMap((mode) =>

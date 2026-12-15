@@ -3,11 +3,12 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { parseArgs } = require("node:util");
 const compile = require("./builds.js");
-const { report } = require("./measure.mjs");
+const { report, runCount } = require("./measure.mjs");
 
 const { values } = parseArgs({
   options: {
     allocations: { type: "boolean" },
+    control: { type: "boolean" },
     htmlparser2: { type: "boolean" },
     baseline: { type: "string" },
     filter: { type: "string" },
@@ -17,6 +18,7 @@ const { values } = parseArgs({
 });
 const {
   allocations,
+  control,
   htmlparser2,
   baseline,
   filter = "",
@@ -25,21 +27,23 @@ const {
 } = values;
 if (help) {
   console.log(
-    "yarn bench [--baseline <git revision> | --htmlparser2] [--filter <regexp>] [--size-only | --allocations]",
+    "yarn bench [--baseline <git revision> | --htmlparser2] [--filter <regexp>] [--size-only | --allocations] [--control]",
   );
   process.exit(0);
 }
 
 const root = path.join(__dirname, "..");
-if (sizeOnly && (allocations || htmlparser2)) {
+if (sizeOnly && (allocations || htmlparser2 || control)) {
   throw Error(
-    "--size-only cannot be combined with --allocations or --htmlparser2",
+    "--size-only cannot be combined with --allocations, --htmlparser2 or --control",
   );
 }
 if (htmlparser2 && baseline) {
   throw Error("--htmlparser2 supplies its own baseline");
 }
 const builds = compile(baseline);
+const compare = !!htmlparser2 || builds.length === 2;
+const count = runCount(compare && control ? 3 : 2);
 if (htmlparser2)
   console.log(
     "Baseline htmlparser2 12 with decodeEntities disabled on both sides",
@@ -50,6 +54,7 @@ function benchmark(bundles) {
   fs.mkdirSync(tmp, { recursive: true });
   const dir = fs.mkdtempSync(path.join(tmp, "bench-"));
   try {
+    if (control) bundles.push(bundles.at(-1));
     const files = bundles.map(({ file, code }, i) => {
       const target = path.join(dir, i + "-" + file);
       fs.writeFileSync(target, code);
@@ -57,7 +62,7 @@ function benchmark(bundles) {
     });
     if (htmlparser2) files.unshift("htmlparser2");
     const runs = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < count; i++) {
       const result = execFileSync(
         process.execPath,
         [
@@ -73,7 +78,7 @@ function benchmark(bundles) {
       if (i === 0 && !Object.keys(runs[0]).length)
         throw Error("No matching benchmarks");
     }
-    console.log(report(runs, files.length === 2, allocations));
+    console.log(report(runs, compare, allocations, control));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -81,7 +86,7 @@ function benchmark(bundles) {
 
 if (!sizeOnly) {
   console.log(
-    `Node ${process.version} · ${process.platform} ${process.arch} · four processes per format`,
+    `Node ${process.version} · ${process.platform} ${process.arch} · ${count} processes per format`,
   );
 }
 for (const [index, { file }] of builds[0].entries()) {

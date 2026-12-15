@@ -201,6 +201,7 @@ Run these from the repository root with Node 24 after `yarn install`.
 ```sh
 yarn bench
 yarn bench --baseline HEAD
+yarn bench --baseline HEAD --control
 yarn bench --baseline HEAD --size-only
 yarn bench --baseline v2.3.0 --filter "events/"
 yarn bench --baseline v2.3.0 --allocations
@@ -212,9 +213,11 @@ yarn bench:browser --baseline v2.3.0
 
 Use `--size-only` to skip timing or `--filter` with a case-insensitive regular expression to run selected workloads. The build requires each gzipped bundle to stay below 5,120 bytes.
 
-Each format runs in four fresh Node processes with equal warmup for both builds. The runner alternates the order of the builds and reverses the workload order in half the processes. It skips the `events/flags` workload if either build lacks `isImplied`.
+By default, each format runs in four fresh Node processes with equal warmup for both builds. The runner alternates the order of the builds and reverses the workload order in half the processes. It skips the `events/flags` workload if either build lacks `isImplied`.
 
-Times are medians in microseconds per operation. The time change is the median of paired percentage changes within each process, then the median across processes. Positive means slower. The last column counts the processes where the working copy was faster. Repeat small or inconsistent differences on an idle machine before drawing conclusions.
+Times are medians in microseconds per operation. The time change is the median of paired percentage changes within each process, then the median across processes. Positive means slower. The `faster` column counts the processes where the working copy was faster.
+
+Use `--control` in Node or the browser to measure two independent copies of the current build. `A/A |Δ|` shows the median absolute difference between them, using the paired percentage change from each run. With a baseline, the runner uses all six load orders. Repeat changes close to the control on an idle machine.
 
 #### Allocations
 
@@ -226,7 +229,7 @@ Use `--allocations` to estimate V8 heap bytes allocated per operation. The runne
 
 #### Browser runs
 
-`yarn bench:browser` writes an offline page to `tmp/bench.html`. Open the printed URL in a browser and keep the tab in the foreground until it finishes. Each format runs four times with fresh copies of the bundles in the same tab. HTML entity benchmarks cover decimal, hexadecimal, named and mixed references in text and attributes. Warm cases repeat one input. Cold cases rotate through three disjoint sets of numeric references.
+`yarn bench:browser` writes an offline page to `tmp/bench.html`. Open the printed URL in a browser and keep the tab in the foreground until it finishes. By default, each format runs four times with fresh copies of the bundles in the same tab. HTML entity benchmarks cover decimal, hexadecimal, named and mixed references in text and attributes. Warm cases repeat one input. Cold cases rotate through three disjoint sets of numeric references.
 
 Use `--html` and `--xml` to include local UTF-8 files. Each file runs with entity decoding off and on. Both flags are repeatable.
 

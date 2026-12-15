@@ -1,7 +1,7 @@
 import { cases } from "cases";
-import { buildOrder, measure, report } from "measure";
+import { buildOrder, measure, report, runCount } from "measure";
 
-const { baseline, filter, builds, pages } = JSON.parse(
+const { baseline, control, filter, builds, pages } = JSON.parse(
   document.getElementById("config").textContent,
 );
 const status = document.getElementById("status");
@@ -23,6 +23,11 @@ const mixed = paragraph("&amp;&#65;&#x1f600;&copy;".repeat(256));
 const spaced = paragraph(
   "Tom &amp; Jerry &#8212; cartoons &#x1f600; &copy; 1940. ".repeat(256),
 );
+const prose = paragraph(
+  "Arts &amp; culture, Smith &amp; Brown. Admission is &euro;10 for adults and &euro;5 for children. Open Tuesday &#8211; Sunday. ".repeat(
+    200,
+  ),
+);
 
 function browserCases(lib) {
   const workloads = cases(lib);
@@ -43,6 +48,7 @@ function browserCases(lib) {
   workloads["browser/named"] = () => decode(named);
   workloads["browser/mixed"] = () => decode(mixed);
   workloads["browser/spaced"] = () => decode(spaced);
+  workloads["browser/prose"] = () => decode(prose);
   for (const [i, { markup, xmlMode }] of pages.entries()) {
     const raw = xmlMode ? { xmlMode } : undefined;
     const decoded = { xmlMode, decodeEntities: true };
@@ -75,6 +81,9 @@ async function load({ file, code }) {
 }
 
 async function run() {
+  const compare = builds.length === 2;
+  if (control) builds.push(builds.at(-1));
+  const count = runCount(builds.length);
   output.textContent = navigator.userAgent + "\n";
   if (baseline) output.textContent += "Baseline " + baseline + "\n";
   for (const [i, { name, markup, xmlMode }] of pages.entries()) {
@@ -82,7 +91,7 @@ async function run() {
   }
   for (const [index, { file }] of builds[0].entries()) {
     const runs = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < count; i++) {
       const workloads = [];
       for (const j of buildOrder(i, builds.length)) {
         workloads[j] = browserCases(await load(builds[j][index]));
@@ -90,14 +99,14 @@ async function run() {
       const samples = {};
       for (const [name, result] of measure(i, workloads, filter)) {
         samples[name] = result;
-        status.textContent = `${file} · run ${i + 1}/4 · ${name}`;
+        status.textContent = `${file} · run ${i + 1}/${count} · ${name}`;
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       if (!Object.keys(samples).length) throw Error("No matching benchmarks");
       runs.push(samples);
     }
     output.textContent +=
-      "\n" + file + "\n" + report(runs, builds.length === 2) + "\n";
+      "\n" + file + "\n" + report(runs, compare, false, control) + "\n";
   }
   status.textContent = "Complete";
 }

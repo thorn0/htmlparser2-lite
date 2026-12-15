@@ -1,7 +1,10 @@
+export const runCount = (count) => (count === 3 ? 6 : 4);
+
 // Use the same load and warmup order for each process or browser run.
 export function buildOrder(run, count) {
-  const order = Array.from({ length: count }, (_, i) => i);
-  if (run % 2) order.reverse();
+  const offset = count === 3 ? run % 3 : 0;
+  const order = Array.from({ length: count }, (_, i) => (i + offset) % count);
+  if (count === 3 ? run >= 3 : run % 2) order.reverse();
   return order;
 }
 
@@ -9,7 +12,6 @@ export function buildOrder(run, count) {
 export function* measure(run, builds, pattern, allocations) {
   const order = buildOrder(run, builds.length);
   const reverse = order.toReversed();
-  // Alternate ABBA and BAAB so each build gets both the outer and inner slots.
   const cycles = [
     [...order, ...reverse],
     [...reverse, ...order],
@@ -17,7 +19,7 @@ export function* measure(run, builds, pattern, allocations) {
 
   const filter = new RegExp(pattern, "i");
   const names = Object.keys(builds[0]).filter((name) => filter.test(name));
-  if (run >= 2) names.reverse();
+  if (run >= runCount(builds.length) / 2) names.reverse();
 
   let checksum = 0;
   function time(fn, iterations) {
@@ -38,7 +40,7 @@ export function* measure(run, builds, pattern, allocations) {
     }
     const values = fns.map((fn) => fn());
     if (!Number.isFinite(values[0])) throw Error(name);
-    if (values.at(-1) !== values[0])
+    if (values.some((value) => value !== values[0]))
       throw Error(`${name} returned different results`);
 
     let n = 1;
@@ -80,7 +82,7 @@ const median = (values) => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
-export function report(runs, compare, allocations = false) {
+export function report(runs, compare, allocations = false, control = false) {
   const lines = [];
   const names = Object.keys(runs[0]);
   const unit = allocations ? "B/op" : "µs/op";
@@ -89,7 +91,8 @@ export function report(runs, compare, allocations = false) {
     : "    time Δ    faster";
   lines.push(
     unit.padEnd(25) +
-      (compare ? "  baseline   current" + comparison : "   current"),
+      (compare ? "  baseline   current" + comparison : "   current") +
+      (control ? "   A/A |Δ|" : ""),
   );
   for (const name of names) {
     if (runs[0][name] === null) {
@@ -98,20 +101,25 @@ export function report(runs, compare, allocations = false) {
     }
     const samples = runs.map((run) => run[name]);
     const rows = samples.flat();
-    const columns = rows[0].map((_, i) =>
+    const columns = rows[0].slice(0, compare ? 2 : 1).map((_, i) =>
       median(rows.map((row) => row[i]))
         .toFixed(allocations ? 0 : 3)
         .padStart(10),
     );
+    const changes = (i) =>
+      samples.map((pairs) =>
+        median(pairs.map((row) => 100 * (row[i + 1] / row[i] - 1))),
+      );
     let summary = name.padEnd(25) + columns.join("");
     if (compare) {
-      // Pair measurements within a process before taking the median.
-      const changes = samples.map((pairs) =>
-        median(pairs.map(([a, b]) => 100 * (b / a - 1))),
-      );
-      const delta = Number(median(changes).toFixed(1));
+      const deltas = changes(0);
+      const delta = Number(median(deltas).toFixed(1));
       summary += ((delta > 0 ? "+" : "") + delta.toFixed(1) + "%").padStart(10);
-      summary += `     ${changes.filter((x) => x < 0).length}/${runs.length}`;
+      summary += `     ${deltas.filter((x) => x < 0).length}/${runs.length}`;
+    }
+    if (control) {
+      const noise = median(changes(compare ? 1 : 0).map(Math.abs));
+      summary += (noise.toFixed(1) + "%").padStart(10);
     }
     lines.push(summary);
   }
