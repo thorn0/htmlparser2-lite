@@ -97,7 +97,7 @@ async function run() {
         workloads[j] = browserCases(await load(builds[j][index]));
       }
       const samples = {};
-      for (const [name, result] of measure(i, workloads, filter)) {
+      for (const [name, result] of measure(i, workloads, filter, { control })) {
         samples[name] = result;
         status.textContent = `${file} · run ${i + 1}/${count} · ${name}`;
         await new Promise((resolve) => setTimeout(resolve, 0));

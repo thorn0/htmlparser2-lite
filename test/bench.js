@@ -8,6 +8,28 @@ const {
 } = require("../bench/measure.mjs");
 const { cases } = require("../bench/cases.mjs");
 const upstream = require("../bench/upstream.js");
+const compile = require("../bench/builds.js");
+
+test("published baselines require an exact htmlparser2-lite version", () => {
+  for (const value of ["latest", "^2.3.3", "2.3", "other@1.2.3", ""]) {
+    assert.throws(() => compile("npm:" + value), /exact version/);
+  }
+});
+
+test("controlled timing runs collect extra paired samples", (t) => {
+  let clock = 0;
+  t.mock.method(performance, "now", () => clock);
+  const example = () => {
+    clock++;
+    return 42;
+  };
+  const builds = [{ example }, { example }];
+  for (const control of [false, true]) {
+    const [[, rows]] = measure(0, builds, "", { control });
+    assert.equal(rows.length, control ? 8 : 4);
+    for (const row of rows) assert.deepEqual(row, [1000, 1000]);
+  }
+});
 
 test("RSS and SVG workloads consume raw and decoded titles", () => {
   const workloads = cases(require("../dist/htmlparser2-lite.js"));
@@ -15,6 +37,15 @@ test("RSS and SVG workloads consume raw and decoded titles", () => {
   assert.equal(workloads["parse/rss-decoded"](), "News & updates".length);
   assert.equal(workloads["parse/svg"](), "Day 0 &#8212; A &amp; B".length);
   assert.equal(workloads["parse/svg-decoded"](), "Day 0 — A & B".length);
+});
+
+test("query benchmarks visit wide, deep and mixed trees", () => {
+  const workloads = cases(require("../dist/htmlparser2-lite.js"));
+  assert.equal(workloads["findOne/last"](), 999);
+  assert.equal(workloads["findAll/deep"](), 4000);
+  assert.equal(workloads["findAll/wide"](), 1000);
+  assert.equal(workloads["findAll/predicate"](), workloads["findAll/links"]());
+  assert.equal(workloads["filterNodes/limited"](), "Product 2".length);
 });
 
 test("removal benchmarks restore the list between iterations", () => {

@@ -16,7 +16,7 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    "yarn bench:browser [--baseline <git revision>] [--control] [--filter <regexp>] [--html <file> ...] [--xml <file> ...]",
+    "yarn bench:browser [--baseline <git revision|npm:version>] [--control] [--filter <regexp>] [--html <file> ...] [--xml <file> ...]",
   );
   process.exit(0);
 }

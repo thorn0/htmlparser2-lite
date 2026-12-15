@@ -202,6 +202,7 @@ Run these from the repository root with Node 24 after `yarn install`.
 yarn bench
 yarn bench --baseline HEAD
 yarn bench --baseline HEAD --control
+yarn bench --baseline npm:2.3.3 --control
 yarn bench --baseline HEAD --size-only
 yarn bench --baseline v2.3.0 --filter "events/"
 yarn bench --baseline v2.3.0 --allocations
@@ -211,17 +212,25 @@ yarn bench:browser --baseline v2.3.0
 
 `yarn bench` reports minified and gzipped sizes and time per operation for the UMD and ES module builds. It compiles the working copy of `src/htmlparser2-lite.js` and, with `--baseline`, the same file from a Git revision. Both use the current build settings. The command leaves `dist/` untouched.
 
+Use `--baseline npm:<exact version>` in Node or the browser to compare against the published bundles. The runner installs the specified version of `htmlparser2-lite` with npm in a temporary directory under `tmp/` with install scripts disabled.
+
 Use `--size-only` to skip timing or `--filter` with a case-insensitive regular expression to run selected workloads. The build requires each gzipped bundle to stay below 5,120 bytes.
 
 By default, each format runs in four fresh Node processes with equal warmup for both builds. The runner alternates the order of the builds and reverses the workload order in half the processes. It skips the `events/flags` workload if either build lacks `isImplied`.
 
 Times are medians in microseconds per operation. The time change is the median of paired percentage changes within each process, then the median across processes. Positive means slower. The `faster` column counts the processes where the working copy was faster.
 
-Use `--control` in Node or the browser to measure two independent copies of the current build. `A/A |Δ|` shows the median absolute difference between them, using the paired percentage change from each run. With a baseline, the runner uses all six load orders. Repeat changes close to the control on an idle machine.
+Use `--control` in Node or the browser to measure two independent copies of the current build. Controlled timing runs collect eight paired samples instead of four. `A/A |Δ|` shows the median absolute difference between copies, using the paired percentage change from each run. With a baseline, the runner uses all six load orders. Repeat changes close to the control on an idle machine.
 
 #### Allocations
 
 Use `--allocations` to estimate V8 heap bytes allocated per operation. The runner adds bytes reclaimed by garbage collection during a batch to the change in used heap. This includes temporary objects. It excludes memory outside the V8 heap. Positive changes mean more allocation. Small differences can come from the profiler itself.
+
+After `yarn build`, run `yarn bench:memory` to profile the UMD bundle in Node. Each process parses ten documents of 25,000 items each. HTML decoding uses the test DOM backed by `entities`. The `distinct` case uses unique unknown references.
+
+- `peak` estimates additional heap during parsing, sampled before garbage collections and at the end of each parse.
+- `live` measures the largest heap increase with one DOM held after garbage collection.
+- `retained` measures the change from the warmed-up heap after releasing all documents and collecting garbage.
 
 #### Comparing with htmlparser2
 

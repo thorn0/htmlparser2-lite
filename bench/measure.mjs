@@ -9,7 +9,7 @@ export function buildOrder(run, count) {
 }
 
 // Yield between workloads so the browser can display progress outside the timer.
-export function* measure(run, builds, pattern, allocations) {
+export function* measure(run, builds, pattern, { allocations, control } = {}) {
   const order = buildOrder(run, builds.length);
   const reverse = order.toReversed();
   const cycles = [
@@ -51,7 +51,10 @@ export function* measure(run, builds, pattern, allocations) {
       if (total < 2 * fns.length) n *= 2;
     } while (performance.now() - start < 30 * fns.length);
 
-    const timings = cycles[0].map((i) => time(fns[i], n));
+    const calibration = cycles[0].map((i) => time(fns[i], n));
+    const timings = order.map((_, i) =>
+      Math.min(calibration[i], calibration.at(-1 - i)),
+    );
     const slowest = Math.max(...timings);
     if (!slowest) throw Error("Insufficient timer resolution for " + name);
     // Target ≥1 ms on the faster side and 15–100 ms on the slower side.
@@ -62,7 +65,8 @@ export function* measure(run, builds, pattern, allocations) {
     // The warmup and calibration always use elapsed time. Keep profiling
     // completely outside timed runs.
     const samples = [];
-    for (let block = 0; block < 4; block++) {
+    const blocks = control && !allocations ? 8 : 4;
+    for (let block = 0; block < blocks; block++) {
       const totals = fns.map(() => 0);
       for (const i of cycles[block % 2]) {
         totals[i] += allocations

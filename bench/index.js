@@ -27,7 +27,7 @@ const {
 } = values;
 if (help) {
   console.log(
-    "yarn bench [--baseline <git revision> | --htmlparser2] [--filter <regexp>] [--size-only | --allocations] [--control]",
+    "yarn bench [--baseline <git revision|npm:version> | --htmlparser2] [--filter <regexp>] [--size-only | --allocations] [--control]",
   );
   process.exit(0);
 }
@@ -68,7 +68,7 @@ function benchmark(bundles) {
         [
           path.join(__dirname, "worker.js"),
           String(i),
-          allocations ? "bytes" : "time",
+          allocations ? "bytes" : control ? "control" : "time",
           filter,
           ...files,
         ],

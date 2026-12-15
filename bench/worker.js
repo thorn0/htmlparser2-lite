@@ -10,5 +10,7 @@ for (const i of buildOrder(run, files.length)) {
 }
 const allocations =
   metric === "bytes" ? require("./allocations.js") : undefined;
-const samples = Object.fromEntries(measure(run, builds, pattern, allocations));
+const samples = Object.fromEntries(
+  measure(run, builds, pattern, { allocations, control: metric === "control" }),
+);
 process.stdout.write(JSON.stringify(samples));

@@ -85,6 +85,9 @@ export const cases = ({
     xml,
   );
   const [list] = parse(`<ul>${rows}</ul>`);
+  const isLast = (node) => node.attribs["data-index"] === "999";
+  const isLink = (node) => node.name === "a";
+  const isLinkText = (node) => node.type === "text" && isLink(node.parent);
   const item = create("li", "new");
   const batch = Array.from({ length: 4 }, () => create("li"));
   let batchList;
@@ -152,9 +155,14 @@ export const cases = ({
     "serialize/script": () => consume(serialize(raw)),
     "serialize/deep": () => consume(serialize(nested)),
     "findOne/first": () => findOne("a", dom).attribs.href.length,
+    "findOne/last": () => Number(findOne(isLast, dom).attribs["data-index"]),
     "findOne/missing": () => Number(findOne("aside", dom) === null),
     "findAll/links": () => findAll("a", dom).length,
+    "findAll/predicate": () => findAll(isLink, dom).length,
+    "findAll/deep": () => findAll("div", nested).length,
+    "findAll/wide": () => findAll("li", list.children).length,
     "filterNodes/tags": () => filterNodes(isTag, dom).length,
+    "filterNodes/limited": () => filterNodes(isLinkText, dom, 3)[2].data.length,
     "create/plain": () => create("p", "text").children.length,
     "create/link": () =>
       create("a.item", { href: "/x" }, "link").children.length,

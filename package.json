@@ -18,6 +18,7 @@
     "bench": "node bench",
     "bench:htmlparser2": "node bench --htmlparser2",
     "bench:browser": "node bench/browser.js",
+    "bench:memory": "node bench/memory.js",
     "test": "node --test \"test/*.js\"",
     "test-types": "tsc -p ./type-tests",
     "fuzz": "node fuzz/round-trip.js && node fuzz/htmlparser2.js",
