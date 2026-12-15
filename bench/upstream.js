@@ -1,4 +1,4 @@
-const { page, snippet, mixed, feed, consume } = require("./cases.mjs");
+const { page, snippet, mixed, feed, transforms } = require("./cases.mjs");
 
 // Compare only operations supported by both libraries with identical inputs.
 // htmlparser2 returns a Document, whereas lite returns its children directly.
@@ -6,10 +6,20 @@ module.exports = (lib, upstream) => {
   const { Parser, DomUtils } = lib;
   const html = { decodeEntities: false };
   const xml = { ...html, xmlMode: true };
-  const parse = (input, options = html) =>
-    upstream
-      ? () => lib.parseDocument(input, options).children.length
-      : () => lib.parse(input, options).length;
+  const api = upstream
+    ? {
+        parse: (input, options) => lib.parseDocument(input, options).children,
+        findAll: (name, nodes) =>
+          DomUtils.findAll((node) => node.name === name, nodes),
+        remove(nodes) {
+          for (let i = nodes.length; i--;) DomUtils.removeElement(nodes[i]);
+        },
+        serialize: DomUtils.getOuterHTML,
+      }
+    : lib;
+  const parse = (input, options = html) => {
+    return () => api.parse(input, options).length;
+  };
 
   // A parser in htmlparser2 must be reset or recreated after end().
   // Include construction on both sides and reuse the same callbacks.
@@ -25,11 +35,7 @@ module.exports = (lib, upstream) => {
       return count;
     };
   };
-  const dom = upstream
-    ? lib.parseDocument(page, html).children
-    : lib.parse(page, html);
-  const isLink = (node) => node.name === "a";
-  const serialize = upstream ? DomUtils.getOuterHTML : lib.serialize;
+  const dom = api.parse(page, html);
   return {
     "parse/snippet": parse(snippet),
     "parse/page": parse(page),
@@ -38,9 +44,8 @@ module.exports = (lib, upstream) => {
     "events/page": events(page),
     "events/mixed": events(mixed),
     "events/feed": events(feed, xml),
-    "serialize/page": () => consume(serialize(dom, html)),
-    "findAll/links": upstream
-      ? () => DomUtils.findAll(isLink, dom).length
-      : () => lib.findAll("a", dom).length,
+    "serialize/page": () => api.serialize(dom, html),
+    "findAll/links": () => api.findAll("a", dom).length,
+    ...transforms(api),
   };
 };

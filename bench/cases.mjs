@@ -1,5 +1,5 @@
 // Deterministic inputs shared by both builds. Only the returned functions
-// are timed. Each returns a number derived from its result.
+// are timed. Each returns a number or a string.
 const rows = Array.from(
   { length: 1000 },
   (_, i) =>
@@ -50,17 +50,37 @@ const svg =
 const entities =
   "<x>" + "&amp;&#65;&lt;&#x1f600;&quot;&apos;&gt;".repeat(2000) + "</x>";
 const xml = { xmlMode: true, decodeEntities: true };
-const rawXml = { xmlMode: true };
+const html = { decodeEntities: false };
+const rawXml = { xmlMode: true, decodeEntities: false };
 const indexed = { withStartIndices: true, withEndIndices: true };
 const comment = `<!--${rows}-->`;
 const comments = "<!--node--><!---><!--a--!><?test><!data>".repeat(1000);
 const cdata = `<![CDATA[${rows}]]>`;
 
-// Read a character too so the cost of flattening concatenated strings is included.
-const consume = (text) => text.length + text.charCodeAt(text.length - 1);
-
 export const snippet = '<p>Hello <a href="/x">world</a>';
-export { page, mixed, feed, consume };
+export { page, mixed, feed };
+
+export const transforms = ({ parse, findAll, remove, serialize }) => ({
+  "transform/html": () => {
+    const dom = parse(page, html);
+    for (const link of findAll("a", dom)) {
+      link.attribs.href = "https://example.org" + link.attribs.href;
+    }
+    return serialize(dom, html);
+  },
+  "transform/rss": () => {
+    const dom = parse(rss, rawXml);
+    remove(findAll("item", dom).slice(20));
+    return serialize(dom, rawXml);
+  },
+  "transform/svg": () => {
+    const dom = parse(svg, rawXml);
+    for (const path of findAll("path", dom)) {
+      path.attribs.stroke = "currentColor";
+    }
+    return serialize(dom, rawXml);
+  },
+});
 
 export const cases = ({
   parse,
@@ -146,18 +166,19 @@ export const cases = ({
     "parse/rss-decoded": () => titleLength(rss, xml),
     "parse/svg": () => titleLength(svg, rawXml),
     "parse/svg-decoded": () => titleLength(svg, xml),
-    "parse/entities": () => consume(parse(entities, xml)[0].children[0].data),
+    "parse/entities": () => parse(entities, xml)[0].children[0].data,
     "events/page": events(page),
     "events/feed": events(feed, xml),
     "events/mixed": events(mixed),
     "events/ancestor": events(`<root>${deep}</root>`),
     "events/eof": events(deep),
     "events/flags": hasFlags && events(mixed, {}, true),
-    "serialize/page": () => consume(serialize(dom)),
-    "serialize/feed": () => consume(serialize(feedDom, xml)),
-    "serialize/escaped": () => consume(serialize(escaped, xml)),
-    "serialize/script": () => consume(serialize(raw)),
-    "serialize/deep": () => consume(serialize(nested)),
+    "serialize/page": () => serialize(dom),
+    "serialize/feed": () => serialize(feedDom, xml),
+    "serialize/escaped": () => serialize(escaped, xml),
+    "serialize/script": () => serialize(raw),
+    "serialize/deep": () => serialize(nested),
+    ...transforms({ parse, findAll, remove, serialize }),
     "findOne/first": () => findOne("a", dom).attribs.href.length,
     "findOne/last": () => Number(findOne(isLast, dom).attribs["data-index"]),
     "findOne/missing": () => Number(findOne("aside", dom) === null),

@@ -207,6 +207,7 @@ yarn bench --baseline HEAD --control
 yarn bench --baseline npm:2.3.3 --control
 yarn bench --baseline HEAD --size-only
 yarn bench --baseline v2.3.0 --filter "events/"
+yarn bench --filter "^transform/"
 yarn bench --baseline v2.3.0 --allocations
 yarn bench:htmlparser2
 yarn bench:browser --baseline v2.3.0
@@ -217,6 +218,8 @@ yarn bench:browser --baseline v2.3.0
 Use `--baseline npm:<exact version>` in Node or the browser to compare against the published bundles. The runner installs the specified version of `htmlparser2-lite` with npm in a temporary directory under `tmp/` with install scripts disabled.
 
 Use `--size-only` to skip timing or `--filter` with a case-insensitive regular expression to run selected workloads. The build requires each gzipped bundle to stay below 6,000 bytes.
+
+Each `transform/` workload parses a fresh document, queries and edits it, then serializes it. The workloads rewrite HTML links, trim an RSS feed to 20 items, and recolor SVG paths. The runner compares the full output before timing.
 
 By default, each format runs in four fresh Node processes with equal warmup for both builds. The runner alternates the order of the builds and reverses the workload order in half the processes. It skips the `events/flags` workload if either build lacks `isImplied`.
 

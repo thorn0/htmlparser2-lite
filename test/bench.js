@@ -46,6 +46,22 @@ test("RSS and SVG workloads consume raw and decoded titles", () => {
   assert.equal(workloads["parse/svg-decoded"](), "Day 0 — A & B".length);
 });
 
+test("transformations parse a fresh document and serialize the edits", () => {
+  const workloads = cases(require("../dist/htmlparser2-lite.js"));
+  const html = workloads["transform/html"]();
+  assert.equal(html, page.replaceAll('href="/', 'href="https://example.org/'));
+  const rss = workloads["transform/rss"]();
+  assert.equal(rss.match(/<item>/g).length, 20);
+  assert.match(rss, /News &amp; notes #19<\/title>/);
+  assert.doesNotMatch(rss, /News &amp; notes #20<\/title>/);
+  const svg = workloads["transform/svg"]();
+  assert.match(svg, /viewBox="0 0 500 100"/);
+  assert.equal(svg.match(/stroke="currentColor"/g).length, 500);
+  assert.equal(workloads["transform/html"](), html);
+  assert.equal(workloads["transform/rss"](), rss);
+  assert.equal(workloads["transform/svg"](), svg);
+});
+
 test("query benchmarks visit wide, deep and mixed trees", () => {
   const workloads = cases(require("../dist/htmlparser2-lite.js"));
   assert.equal(workloads["findOne/last"](), 999);
@@ -64,14 +80,19 @@ test("removal benchmarks restore the list between iterations", () => {
   }
 });
 
-test("the htmlparser2 workloads produce matching checksums", () => {
+test("the htmlparser2 workloads produce matching results", () => {
   const baseline = upstream(require("htmlparser2"), true);
   const current = upstream(require("../dist/htmlparser2-lite.js"), false);
   for (const name of Object.keys(baseline)) {
     const expected = baseline[name]();
-    assert.ok(Number.isFinite(expected), name);
+    assert.ok(Number.isFinite(expected) || typeof expected == "string", name);
     assert.equal(current[name](), expected, name);
   }
+});
+
+test("same-length changes to serialized output fail before warmup", () => {
+  const builds = ["<a/>", "<b/>"].map((text) => ({ example: () => text }));
+  assert.throws(() => [...measure(0, builds, "")], /different results/);
 });
 
 test("a missing workload skips both builds before warmup", () => {

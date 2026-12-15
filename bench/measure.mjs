@@ -1,5 +1,8 @@
 export const runCount = (count) => (count === 3 ? 6 : 4);
 
+// Include the cost of flattening concatenated strings in timed runs.
+const consume = (text) => text.length + (text.charCodeAt(text.length - 1) || 0);
+
 // Use the same load and warmup order for each process or browser run.
 export function buildOrder(run, count) {
   const offset = count === 3 ? run % 3 : 0;
@@ -32,16 +35,20 @@ export function* measure(run, builds, pattern, { allocations, control } = {}) {
   }
 
   for (const name of names) {
-    const fns = builds.map((build) => build[name]);
+    const workloads = builds.map((build) => build[name]);
     // An older release may lack a feature. Never warm up just one side.
-    if (fns.some((fn) => !fn)) {
+    if (workloads.some((fn) => !fn)) {
       yield [name, null];
       continue;
     }
-    const values = fns.map((fn) => fn());
-    if (!Number.isFinite(values[0])) throw Error(name);
+    const values = workloads.map((fn) => fn());
+    const strings = typeof values[0] === "string";
+    if (!strings && !Number.isFinite(values[0])) throw Error(name);
     if (values.some((value) => value !== values[0]))
       throw Error(`${name} returned different results`);
+    const fns = strings
+      ? workloads.map((fn) => () => consume(fn()))
+      : workloads;
 
     let n = 1;
     const start = performance.now();
