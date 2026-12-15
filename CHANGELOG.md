@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.4
+
+- Numeric references without digits, such as `&#x;`, stay literal when decoding HTML in the browser.
+- Faster decoding of repeated named HTML references.
+- Faster `findOne` and predicate queries with fewer temporary allocations.
+- Both bundles are about 5.25 KB gzipped, up from 5.06 KB.
+
 ## 2.3.3
 
 - Faster `create` and `remove`, especially when removing a single node from a long list of siblings.
