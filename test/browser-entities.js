@@ -41,3 +41,12 @@ test("numeric and named references share a single decoding pass", () => {
   check("&unknown;&#;&#x;&#Xg;&#x+1;&#-1;&#0x41;&#1e2;&&#x41; & &#");
   check("&#" + "9".repeat(10000) + ";&#x" + "0".repeat(10000) + "41;");
 });
+
+test("cached references match the entire spelling and decoding context", () => {
+  const refs =
+    "&copy;&cent;&copy=&copy;&copycat;&copy &copycat &cent;&copy;" +
+    "&cent;&conint;&cent;&CounterClockwiseContourIntegral;&#128;&#159;";
+  check(refs.repeat(4));
+  check(Array.from({ length: 4100 }, (_, i) => `&unknown${i};`).join(""));
+  check(refs);
+});

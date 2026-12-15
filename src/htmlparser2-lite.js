@@ -33,33 +33,28 @@ const TEXT_ONLY = new Map(
   ),
 );
 
-// Opening an element implicitly closes the current element if it's one of
-// the elements mapped to it. A rule is "both/closed/opened": opening an
-// element in `both` or `opened` closes one in `both` or `closed`, e.g. "th/td"
-// for <th> closing <th> or <td> (shorter than listing the names twice)
 const IMPLIED_CLOSE = new Map(
   (
-    "tr/th td|" +
-    "th/td|" +
-    "td/thead th|" +
-    "/head link script/body|" +
+    "tr/tr th td|" +
+    "th/th td|" +
+    "td/td thead th|" +
+    "body/head link script|" +
     "a|" +
     "li|" +
-    "p//address article aside blockquote details div dl fieldset figcaption figure footer form header hr main nav ol pre section table ul|" +
-    "h1 h2 h3 h4 h5 h6/p|" +
-    "select input button datalist textarea/option optgroup/output|" +
+    "p address article aside blockquote details div dl fieldset figcaption figure footer form header hr main nav ol pre section table ul/p|" +
+    "h1 h2 h3 h4 h5 h6/h1 h2 h3 h4 h5 h6 p|" +
+    "select input button datalist textarea output/select input button datalist textarea option optgroup|" +
     "option|" +
-    "optgroup/option|" +
+    "optgroup/optgroup option|" +
     "dd dt|" +
     "rt rp|" +
-    "thead tbody tfoot/tr td th"
+    "thead tbody tfoot/thead tbody tfoot tr td th"
   )
     .split("|")
     .flatMap((rule) => {
-      const [both, closed, opened] = rule.split("/");
-      const names = (only = "") => words(`${both} ${only}`.trim());
-      const closedSet = new Set(names(closed));
-      return names(opened).map((name) => [name, closedSet]);
+      const [opened, closed = opened] = rule.split("/");
+      const closedSet = new Set(words(closed));
+      return words(opened).map((name) => [name, closedSet]);
     }),
 );
 
@@ -190,7 +185,7 @@ const decodeReferences = (text, inAttribute) => {
   return out + text.slice(last);
 };
 
-// Inert element and bounded caches for text and attributes. Keys start with "&".
+const MAX_SHORT_REFERENCE = 12;
 let element;
 let browserCache;
 let browserCacheSize = 4096;
@@ -200,12 +195,20 @@ const decodeBrowser = (reference, inAttribute) => {
     browserCache = [{}, {}];
     browserCacheSize = 0;
   }
-  return (browserCache[+inAttribute][reference] ??=
-    (browserCacheSize++,
-    (element.innerHTML = inAttribute
-      ? `<a title="${reference}">`
-      : reference),
-    inAttribute ? element.firstChild.title : element.textContent));
+  const cache = browserCache[+inAttribute];
+  const slot =
+    reference.charCodeAt(1) + reference.charCodeAt(reference.length - 2);
+  const hit = cache[slot];
+  if (hit?.[0] === reference) return hit[1];
+  let value = cache[reference];
+  if (value != null) return value;
+  browserCacheSize++;
+  element.innerHTML = inAttribute ? `<a title="${reference}">` : reference;
+  value = cache[reference] = inAttribute
+    ? element.firstChild.title
+    : element.textContent;
+  if (reference.length <= MAX_SHORT_REFERENCE) cache[slot] = [reference, value];
+  return value;
 };
 
 const decodeXML = (text) => decodeReferences(text);
@@ -475,9 +478,7 @@ const run = (parser, handler, options, input) => {
       while (isSpace(c)) c = input.charCodeAt(++index);
       let value = "";
       if (c == EQ) {
-        do {
-          c = input.charCodeAt(++index);
-        } while (isSpace(c));
+        while (isSpace((c = input.charCodeAt(++index))));
         if (c == 34 || c == 39) {
           // Double or single quotes
           from = index + 1;
