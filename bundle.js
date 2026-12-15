@@ -1,6 +1,6 @@
-const zlib = require("zlib");
 const acorn = require("acorn");
 const UglifyJS = require("uglify-js");
+const optimizeNames = require("./optimize-names.js");
 
 const sourceFile = "src/htmlparser2-lite.js";
 
@@ -43,8 +43,8 @@ const bundle = (source) => {
     ["htmlparser2-lite.js", umd, "script"],
     ["htmlparser2-lite.mjs", source, "module"],
   ];
-  return builds.map(([file, code, sourceType]) => {
-    const result = UglifyJS.minify(code, {
+  return builds.map(([file, input, sourceType]) => {
+    const result = UglifyJS.minify(input, {
       // For the UMD build, `module` stays unspecified: then it assumes strict
       // mode (fine for this code, and needed to turn `const` into `var`) without
       // enabling `toplevel`
@@ -55,11 +55,12 @@ const bundle = (source) => {
       mangle: { properties: { regex: /^_[a-zA-Z]/ } },
     });
     if (result.error) throw result.error;
-    acorn.parse(result.code, { ecmaVersion: ECMA_VERSION, sourceType });
-
-    const size = Buffer.byteLength(result.code);
-    const gzipSize = zlib.gzipSync(result.code, { level: 9 }).length;
-    return { file, code: result.code, size, gzipSize };
+    const { code, gzipSize } = optimizeNames(
+      result.code,
+      sourceType === "module",
+    );
+    acorn.parse(code, { ecmaVersion: ECMA_VERSION, sourceType });
+    return { file, code, size: Buffer.byteLength(code), gzipSize };
   });
 };
 
