@@ -239,7 +239,7 @@ module.exports = (lib) => {
     /^(script|style|title|textarea|xmp|iframe|noembed|noframes)$/i;
   const withoutIntended = (input, options) => {
     // In XML, "</" followed by "/" is text
-    if (options.xmlMode) return input.replace(/<\/\s*(?=\/)/g, "");
+    if (options.xmlMode) return input.replace(/<(?=\/[ \t\n\f\r]*\/)/g, "&lt;");
     if (options.lowerCaseTags !== false) return input;
     // The end tag that ends the text of <style> etc. closes it whatever the
     // case of the names: give such an end tag the case of the element's name,

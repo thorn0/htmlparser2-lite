@@ -9,6 +9,16 @@ const { TOKENS, OPTIONS, SUFFIX, compare } =
 
 const INPUTS = 2000;
 
+test("XML normalization cannot create a new malformed end tag", () => {
+  const xml = { xmlMode: true };
+  const matching = compare("</ </ />", xml);
+  assert.equal(matching.original, undefined);
+  assert.equal(matching.unexpected, undefined);
+  const intended = compare("<//x></ </ />", xml);
+  assert.ok(intended.original);
+  assert.equal(intended.unexpected, undefined);
+});
+
 const optionSets = [
   ...new Set(OPTIONS.map((options) => JSON.stringify(options))),
 ];
