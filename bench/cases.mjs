@@ -51,6 +51,7 @@ const entities =
   "<x>" + "&amp;&#65;&lt;&#x1f600;&quot;&apos;&gt;".repeat(2000) + "</x>";
 const xml = { xmlMode: true, decodeEntities: true };
 const rawXml = { xmlMode: true };
+const indexed = { withStartIndices: true, withEndIndices: true };
 const comment = `<!--${rows}-->`;
 const comments = "<!--node--><!---><!--a--!><?test><!data>".repeat(1000);
 const cdata = `<![CDATA[${rows}]]>`;
@@ -127,9 +128,12 @@ export const cases = ({
   }).end("<br>");
 
   return {
+    "parse/single": () => parse("<br>")[0].name.length,
+    "parse/roots": () => parse("<br><p>x</p>tail").length,
     "parse/snippet": () => parse(snippet).length,
     "parse/text": () => parse(text)[0].data.length,
     "parse/page": () => parse(page).length,
+    "parse/indexed": () => parse(page, indexed)[1].endIndex,
     "parse/mixed": () => parse(mixed).length,
     "parse/short-blocks": () => parse(blocks).length,
     "parse/script": () => parse(script)[0].children[0].data.length,

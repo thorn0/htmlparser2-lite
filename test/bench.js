@@ -6,7 +6,7 @@ const {
   report,
   runCount,
 } = require("../bench/measure.mjs");
-const { cases } = require("../bench/cases.mjs");
+const { cases, page } = require("../bench/cases.mjs");
 const upstream = require("../bench/upstream.js");
 const compile = require("../bench/builds.js");
 
@@ -29,6 +29,13 @@ test("controlled timing runs collect extra paired samples", (t) => {
     assert.equal(rows.length, control ? 8 : 4);
     for (const row of rows) assert.deepEqual(row, [1000, 1000]);
   }
+});
+
+test("DOM workloads cover single and multiple roots and indexed nodes", () => {
+  const workloads = cases(require("../dist/htmlparser2-lite.js"));
+  assert.equal(workloads["parse/single"](), 2);
+  assert.equal(workloads["parse/roots"](), 3);
+  assert.equal(workloads["parse/indexed"](), page.length - 1);
 });
 
 test("RSS and SVG workloads consume raw and decoded titles", () => {

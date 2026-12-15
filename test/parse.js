@@ -2,6 +2,26 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const htmlparser = require("../dist/htmlparser2-lite");
 
+test("filtered, single and multiple roots have independent sibling lists", () => {
+  const options = { removeComments: true, removeDirectives: true };
+  const skipped = "<!DOCTYPE html><!-- hidden -->";
+  const empty = htmlparser.parse(skipped, options);
+  const single = htmlparser.parse(skipped + "<br>", options);
+  const roots = htmlparser.parse(skipped + "<br><p>x</p>tail", options);
+  assert.deepEqual(empty, []);
+  assert.notEqual(empty, htmlparser.parse(skipped, options));
+  assert.equal(single.length, 1);
+  assert.equal(single[0].parent, null);
+  assert.equal(single[0].next, null);
+  assert.equal(roots.length, 3);
+  for (const [i, node] of roots.entries()) {
+    assert.equal(node.parent, null);
+    assert.equal(node.prev, roots[i - 1] ?? null);
+    assert.equal(node.next, roots[i + 1] ?? null);
+  }
+  assert.equal(roots[1].children[0].parent, roots[1]);
+});
+
 test("attribute decoders see the opening tag name's position", () => {
   const positions = [];
   const parser = new htmlparser.Parser(

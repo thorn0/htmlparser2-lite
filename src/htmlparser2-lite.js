@@ -249,9 +249,6 @@ const run = (parser, handler, options, input) => {
   let foreignContext;
   let foreignContexts;
 
-  const decoded = (text, inAttribute) =>
-    decode && text.includes("&") ? decode(text, inAttribute) : text;
-
   const setPosition = (start, end) => {
     parser.startIndex = start;
     parser.endIndex = end;
@@ -299,7 +296,9 @@ const run = (parser, handler, options, input) => {
     if (end > start) {
       setPosition(start, end - 1);
       const data = input.slice(start, end);
-      handler.ontext?.(raw ? data : decoded(data, false));
+      handler.ontext?.(
+        !raw && decode && data.includes("&") ? decode(data, false) : data,
+      );
     }
   };
 
@@ -496,7 +495,8 @@ const run = (parser, handler, options, input) => {
       }
       // The first occurrence wins. A new tag has no keys to check yet.
       if (firstAttribute || !Object.hasOwn(attribs, key)) {
-        attribs[key] = decoded(value, true);
+        attribs[key] =
+          decode && value.includes("&") ? decode(value, true) : value;
       }
       firstAttribute = false;
     }
@@ -609,10 +609,9 @@ const addNode = (builder, node, open) => {
   link(node, parent, prev, null);
   if (builder._withStartIndices) node.startIndex = builder.startIndex;
   if (builder._withEndIndices) node.endIndex = builder.endIndex;
-  // Many elements have just one child. Start with a one-element array
-  // to avoid the extra capacity reserved by the first push.
-  if (parent && !prev) parent.children = [node];
-  else (parent?.children ?? builder._dom).push(node);
+  const owner = parent || builder;
+  if (prev) owner.children.push(node);
+  else owner.children = [node];
   if (open) {
     // An element or CDATA section is open now
     builder._current = node;
@@ -677,7 +676,7 @@ const parse = (markup, options = DEFAULT_OPTIONS) => {
     return markup ? [dataNode("text", markup)] : [];
   }
   const builder = {
-    _dom: [],
+    children: null,
     // The current parent and its last child, both null initially.
     _current: null,
     _prev: null,
@@ -697,7 +696,7 @@ const parse = (markup, options = DEFAULT_OPTIONS) => {
       : onprocessinginstruction,
   };
   run(builder, builder, options, markup);
-  return builder._dom;
+  return builder.children ?? [];
 };
 
 // A foreign context (see FOREIGN_CONTEXTS) sets or clears bit 0 of a mode
