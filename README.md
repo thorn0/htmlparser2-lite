@@ -228,7 +228,11 @@ Use `--allocations` to estimate V8 heap bytes allocated per operation. The runne
 
 `yarn bench:browser` writes an offline page to `tmp/bench.html`. Open the printed URL in a browser and keep the tab in the foreground until it finishes. Each format runs four times with fresh copies of the bundles in the same tab. HTML entity benchmarks cover decimal, hexadecimal, named and mixed references in text and attributes. Warm cases repeat one input. Cold cases rotate through three disjoint sets of numeric references.
 
-Use `--filter` to select workloads or repeat `--html` to include local UTF-8 pages. Their contents are embedded as strings in the generated file and passed to `parse`. For example, to measure only browser entity decoding and a saved page, run `yarn bench:browser --baseline v2.3.0 --filter "browser/" --html page.html`.
+Use `--html` and `--xml` to include local UTF-8 files. Each file runs with entity decoding off and on. Both flags are repeatable.
+
+```sh
+yarn bench:browser --baseline v2.3.2 --filter "browser/file-" --html page.html --xml chart.svg --xml feed.rss
+```
 
 ## Releases
 

@@ -39,10 +39,12 @@ function browserCases(lib) {
   workloads["browser/decimal-warm"] = () => decode(decimal[0]);
   workloads["browser/named"] = () => decode(named);
   workloads["browser/mixed"] = () => decode(mixed);
-  for (const [i, { html }] of pages.entries()) {
-    workloads[`browser/file-${i + 1}`] = () => lib.parse(html).length;
+  for (const [i, { markup, xmlMode }] of pages.entries()) {
+    const raw = xmlMode ? { xmlMode } : undefined;
+    const decoded = { xmlMode, decodeEntities: true };
+    workloads[`browser/file-${i + 1}`] = () => lib.parse(markup, raw).length;
     workloads[`browser/file-${i + 1}-decoded`] = () =>
-      lib.parse(html, options).length;
+      lib.parse(markup, decoded).length;
   }
   return workloads;
 }
@@ -71,8 +73,8 @@ async function load({ file, code }) {
 async function run() {
   output.textContent = navigator.userAgent + "\n";
   if (baseline) output.textContent += "Baseline " + baseline + "\n";
-  for (const [i, { name, html }] of pages.entries()) {
-    output.textContent += `browser/file-${i + 1}  ${name} (${html.length} characters)\n`;
+  for (const [i, { name, markup, xmlMode }] of pages.entries()) {
+    output.textContent += `browser/file-${i + 1}  ${name} (${xmlMode ? "XML" : "HTML"}, ${markup.length} characters)\n`;
   }
   for (const [index, { file }] of builds[0].entries()) {
     const runs = [];

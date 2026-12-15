@@ -9,12 +9,13 @@ const { values } = parseArgs({
     baseline: { type: "string" },
     filter: { type: "string", default: "" },
     html: { type: "string", multiple: true, default: [] },
+    xml: { type: "string", multiple: true, default: [] },
     help: { type: "boolean" },
   },
 });
 if (values.help) {
   console.log(
-    "yarn bench:browser [--baseline <git revision>] [--filter <regexp>] [--html <file> ...]",
+    "yarn bench:browser [--baseline <git revision>] [--filter <regexp>] [--html <file> ...] [--xml <file> ...]",
   );
   process.exit(0);
 }
@@ -25,10 +26,13 @@ const config = {
   baseline: values.baseline,
   filter: values.filter,
   builds: compile(values.baseline),
-  pages: values.html.map((file) => ({
-    name: path.basename(file),
-    html: fs.readFileSync(file, "utf8"),
-  })),
+  pages: ["html", "xml"].flatMap((mode) =>
+    values[mode].map((file) => ({
+      name: path.basename(file),
+      xmlMode: mode === "xml",
+      markup: fs.readFileSync(file, "utf8"),
+    })),
+  ),
 };
 const imports = {};
 for (const name of ["cases", "measure"]) {

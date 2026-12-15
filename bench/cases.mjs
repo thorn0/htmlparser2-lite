@@ -31,9 +31,26 @@ const feed =
     1000,
   ) +
   "</feed>";
+const rss =
+  '<rss version="2.0"><channel><title>News &amp; updates</title>' +
+  Array.from(
+    { length: 250 },
+    (_, i) =>
+      `<item><title>News &amp; notes #${i}</title><link>https://example.org/?id=${i}&amp;ref=rss</link><description><![CDATA[<p>Read the <a href="/${i}">article</a>.</p>]]></description></item>`,
+  ).join("") +
+  "</channel></rss>";
+const svg =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 100">' +
+  Array.from(
+    { length: 500 },
+    (_, x) =>
+      `<g transform="translate(${x} 0)"><title>Day ${x} &#8212; A &amp; B</title><path fill="none" stroke="#036" d="M0 100V${x % 100}"/></g>`,
+  ).join("") +
+  "</svg>";
 const entities =
   "<x>" + "&amp;&#65;&lt;&#x1f600;&quot;&apos;&gt;".repeat(2000) + "</x>";
 const xml = { xmlMode: true, decodeEntities: true };
+const rawXml = { xmlMode: true };
 const comment = `<!--${rows}-->`;
 const comments = "<!--node--><!---><!--a--!><?test><!data>".repeat(1000);
 const cdata = `<![CDATA[${rows}]]>`;
@@ -62,6 +79,8 @@ export const cases = ({
   const feedDom = parse(feed, xml);
   const [list] = parse(`<ul>${rows}</ul>`);
   const item = create("li", "new");
+  const titleLength = (markup, options) =>
+    parse(markup, options)[0].children[0].children[0].children[0].data.length;
 
   const events = (input, options, countFlags = false) => {
     let count;
@@ -107,6 +126,10 @@ export const cases = ({
     "parse/short-comments": () => parse(comments).length,
     "parse/cdata": () => parse(cdata, xml)[0].children[0].data.length,
     "parse/feed": () => parse(feed, xml)[0].children.length,
+    "parse/rss": () => titleLength(rss, rawXml),
+    "parse/rss-decoded": () => titleLength(rss, xml),
+    "parse/svg": () => titleLength(svg, rawXml),
+    "parse/svg-decoded": () => titleLength(svg, xml),
     "parse/entities": () => consume(parse(entities, xml)[0].children[0].data),
     "events/page": events(page),
     "events/feed": events(feed, xml),
@@ -122,6 +145,7 @@ export const cases = ({
     "findOne/missing": () => Number(findOne("aside", dom) === null),
     "findAll/links": () => findAll("a", dom).length,
     "filterNodes/tags": () => filterNodes(isTag, dom).length,
+    "create/plain": () => create("p", "text").children.length,
     "create/link": () =>
       create("a.item", { href: "/x" }, "link").children.length,
     "edit/append-remove": () => {

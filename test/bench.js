@@ -1,7 +1,16 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { measure, report } = require("../bench/measure.mjs");
+const { cases } = require("../bench/cases.mjs");
 const upstream = require("../bench/upstream.js");
+
+test("RSS and SVG workloads consume raw and decoded titles", () => {
+  const workloads = cases(require("../dist/htmlparser2-lite.js"));
+  assert.equal(workloads["parse/rss"](), "News &amp; updates".length);
+  assert.equal(workloads["parse/rss-decoded"](), "News & updates".length);
+  assert.equal(workloads["parse/svg"](), "Day 0 &#8212; A &amp; B".length);
+  assert.equal(workloads["parse/svg-decoded"](), "Day 0 — A & B".length);
+});
 
 test("the htmlparser2 workloads produce matching checksums", () => {
   const baseline = upstream(require("htmlparser2"), true);
