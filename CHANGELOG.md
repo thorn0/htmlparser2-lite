@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.3
+
+- Faster `create` and `remove`, especially when removing a single node from a long list of siblings.
+- Less memory allocated when building the DOM.
+- Faster serialization of text and attributes that need escaping.
+- Faster decoding of adjacent character references. Long text with widely spaced references can be slightly slower.
+- Smaller UMD and ES module bundles.
+
 ## 2.3.2
 
 - Faster HTML entity decoding, especially for numeric character references.
