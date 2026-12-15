@@ -6,9 +6,15 @@ const {
   report,
   runCount,
 } = require("../bench/measure.mjs");
-const { cases, page } = require("../bench/cases.mjs");
+const {
+  cases,
+  page,
+  repeatedAttrs,
+  uniqueAttrs,
+} = require("../bench/cases.mjs");
 const upstream = require("../bench/upstream.js");
 const compile = require("../bench/builds.js");
+const profile = require("../bench/allocations.js");
 
 test("published baselines require an exact htmlparser2-lite version", () => {
   for (const value of ["latest", "^2.3.3", "2.3", "other@1.2.3", ""]) {
@@ -16,14 +22,19 @@ test("published baselines require an exact htmlparser2-lite version", () => {
   }
 });
 
-test("controlled timing runs collect extra paired samples", (t) => {
+function timedBuilds(t) {
   let clock = 0;
   t.mock.method(performance, "now", () => clock);
-  const example = () => {
-    clock++;
-    return 42;
-  };
-  const builds = [{ example }, { example }];
+  return [0, 1].map(() => ({
+    example() {
+      clock++;
+      return 42;
+    },
+  }));
+}
+
+test("controlled timing runs collect extra paired samples", (t) => {
+  const builds = timedBuilds(t);
   for (const control of [false, true]) {
     const [[, rows]] = measure(0, builds, "", { control });
     assert.equal(rows.length, control ? 8 : 4);
@@ -31,11 +42,67 @@ test("controlled timing runs collect extra paired samples", (t) => {
   }
 });
 
+test("one bad allocation reading repeats the whole pair at twice the batch size", (t) => {
+  const builds = timedBuilds(t);
+  const warnings = t.mock.method(console, "warn", () => {});
+  const calls = [];
+  const allocations = (fn, n) => {
+    const i = builds.findIndex((build) => build.example === fn);
+    calls.push([i, n]);
+    if (calls.length === 2) return -1;
+    return n * (calls.length <= 4 ? 999 : 100 + i);
+  };
+  const [[, rows]] = measure(0, builds, "", { allocations });
+  assert.deepEqual(rows, Array(4).fill([100, 101]));
+  assert.equal(calls.length, 20);
+  assert.equal(warnings.mock.callCount(), 1);
+  const n = calls[0][1];
+  assert.deepEqual(
+    calls.slice(4, 8),
+    [0, 1, 1, 0].map((i) => [i, 2 * n]),
+  );
+  assert.deepEqual(
+    calls.slice(8, 12),
+    [1, 0, 0, 1].map((i) => [i, n]),
+  );
+});
+
+test("persistent allocation failures identify the workload and build", (t) => {
+  const builds = timedBuilds(t);
+  t.mock.method(console, "warn", () => {});
+  let calls = 0;
+  const allocations = () => {
+    calls++;
+    return 0;
+  };
+  assert.throws(
+    () => [...measure(0, builds, "", { allocations })],
+    /example.*build 1.*0 bytes.*iterations/,
+  );
+  assert.equal(calls, 12);
+});
+
+test("allocation profiling propagates workload errors and invalid checksums", () => {
+  const fail = () => {
+    throw Error("workload error");
+  };
+  assert.throws(() => profile(fail, 1), /workload error/);
+  assert.throws(() => profile(() => NaN, 1), /checksum/);
+});
+
 test("DOM workloads cover single and multiple roots and indexed nodes", () => {
   const workloads = cases(require("../dist/htmlparser2-lite.js"));
   assert.equal(workloads["parse/single"](), 2);
   assert.equal(workloads["parse/roots"](), 3);
   assert.equal(workloads["parse/indexed"](), page.length - 1);
+});
+
+test("attribute workloads vary only the names", () => {
+  const workloads = cases(require("../dist/htmlparser2-lite.js"));
+  assert.equal(workloads["parse/repeated-attrs"](), 1000);
+  assert.equal(workloads["parse/unique-attrs"](), 1000);
+  assert.equal(uniqueAttrs.replace(/data-\d{3}/g, "data-000"), repeatedAttrs);
+  assert.equal(new Set(uniqueAttrs.match(/data-\d{3}/g)).size, 1000);
 });
 
 test("RSS and SVG workloads consume raw and decoded titles", () => {
@@ -134,4 +201,13 @@ test("control reports the median absolute change between current copies", () => 
   assert.match(result, /200\.000\s+100\.000\s+-50\.0%\s+3\/3\s+10\.0%/);
   const copies = [{ example: [[40, 44], [20, 22]] }];
   assert.match(report(copies, false, true, true), /example\s+30\s+10\.0%/);
+});
+
+test("controlled comparisons show the median absolute deviation across runs", () => {
+  const runs = [80, 88, 90, 100, 200].map((n) => ({ example: [[100, n, n]] }));
+  const result = report(runs, true, false, true);
+  assert.match(result, /run MAD/);
+  assert.match(result, /-10\.0%\s+3\/5\s+0\.0%\s+10\.0pp/);
+  assert.doesNotMatch(report(runs, true), /run MAD/);
+  assert.doesNotMatch(report(runs, false, false, true), /run MAD/);
 });

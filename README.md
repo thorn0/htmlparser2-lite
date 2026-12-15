@@ -225,11 +225,13 @@ By default, each format runs in four fresh Node processes with equal warmup for 
 
 Times are medians in microseconds per operation. The time change is the median of paired percentage changes within each process, then the median across processes. Positive means slower. The `faster` column counts the processes where the working copy was faster.
 
-Use `--control` in Node or the browser to measure two independent copies of the current build. Controlled timing runs collect eight paired samples instead of four. `A/A |Δ|` shows the median absolute difference between copies, using the paired percentage change from each run. With a baseline, the runner uses all six load orders. Repeat changes close to the control on an idle machine.
+Use `--control` in Node or the browser to measure two independent copies of the current build. Controlled timing runs collect eight paired samples instead of four. `A/A |Δ|` shows the median absolute difference between copies, using the paired percentage change from each run. With a baseline, the runner uses all six load orders and reports `run MAD`, the median absolute deviation of the per-run changes in percentage points. Repeat changes close to either measure of noise on an idle machine.
 
 #### Allocations
 
 Use `--allocations` to estimate V8 heap bytes allocated per operation. The runner adds bytes reclaimed by garbage collection during a batch to the change in used heap. This includes temporary objects. It excludes memory outside the V8 heap. Positive changes mean more allocation. Small differences can come from the profiler itself.
+
+If a heap estimate is nonpositive or nonfinite, the runner retries the whole paired sample up to twice, doubling the batch size each time.
 
 After `yarn build`, run `yarn bench:memory` to profile the UMD bundle in Node. Each process parses ten documents of 25,000 items each. HTML decoding uses the test DOM backed by `entities`. The `distinct` case uses unique unknown references.
 

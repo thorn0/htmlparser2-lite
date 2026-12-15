@@ -73,14 +73,27 @@ export function* measure(run, builds, pattern, { allocations, control } = {}) {
     // completely outside timed runs.
     const samples = [];
     const blocks = control && !allocations ? 8 : 4;
-    for (let block = 0; block < blocks; block++) {
+    let iterations = n;
+    while (samples.length < blocks) {
       const totals = fns.map(() => 0);
-      for (const i of cycles[block % 2]) {
-        totals[i] += allocations
-          ? allocations(fns[i], n)
-          : time(fns[i], n) * 1000;
+      let error;
+      for (const i of cycles[samples.length % 2]) {
+        const value = allocations
+          ? allocations(fns[i], iterations)
+          : time(fns[i], iterations) * 1000;
+        if (allocations && (!Number.isFinite(value) || value <= 0)) {
+          error ??= `${name}, build ${i + 1}: ${value} bytes in ${iterations} iterations`;
+        }
+        totals[i] += value;
       }
-      samples.push(totals.map((value) => value / (2 * n)));
+      if (error) {
+        if (iterations >= 4 * n) throw Error(error);
+        console.warn(error + ", retrying allocation sample");
+        iterations *= 2;
+        continue;
+      }
+      samples.push(totals.map((value) => value / (2 * iterations)));
+      iterations = n;
     }
     yield [name, samples];
   }
@@ -103,7 +116,8 @@ export function report(runs, compare, allocations = false, control = false) {
   lines.push(
     unit.padEnd(25) +
       (compare ? "  baseline   current" + comparison : "   current") +
-      (control ? "   A/A |Δ|" : ""),
+      (control ? "   A/A |Δ|" : "") +
+      (control && compare ? "   run MAD" : ""),
   );
   for (const name of names) {
     if (runs[0][name] === null) {
@@ -122,15 +136,19 @@ export function report(runs, compare, allocations = false, control = false) {
         median(pairs.map((row) => 100 * (row[i + 1] / row[i] - 1))),
       );
     let summary = name.padEnd(25) + columns.join("");
+    let spread;
     if (compare) {
       const deltas = changes(0);
-      const delta = Number(median(deltas).toFixed(1));
+      const center = median(deltas);
+      const delta = Number(center.toFixed(1));
       summary += ((delta > 0 ? "+" : "") + delta.toFixed(1) + "%").padStart(10);
       summary += `     ${deltas.filter((x) => x < 0).length}/${runs.length}`;
+      if (control) spread = median(deltas.map((x) => Math.abs(x - center)));
     }
     if (control) {
       const noise = median(changes(compare ? 1 : 0).map(Math.abs));
       summary += (noise.toFixed(1) + "%").padStart(10);
+      if (compare) summary += (spread.toFixed(1) + "pp").padStart(10);
     }
     lines.push(summary);
   }

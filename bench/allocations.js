@@ -4,18 +4,22 @@ const { GCProfiler, getHeapStatistics } = require("node:v8");
 // reclaimed during the batch. Read the end size before materializing the log.
 module.exports = (fn, iterations) => {
   const profiler = new GCProfiler();
-  profiler.start();
-  const start = getHeapStatistics().used_heap_size;
   let sum = 0;
-  for (let i = 0; i < iterations; i++) sum += fn();
-  let bytes = getHeapStatistics().used_heap_size - start;
-  const { statistics } = profiler.stop();
+  let bytes;
+  let statistics;
+  profiler.start();
+  try {
+    const start = getHeapStatistics().used_heap_size;
+    for (let i = 0; i < iterations; i++) sum += fn();
+    bytes = getHeapStatistics().used_heap_size - start;
+  } finally {
+    statistics = profiler.stop().statistics;
+  }
+  if (!Number.isFinite(sum)) throw Error("Invalid allocation checksum");
   for (const { beforeGC, afterGC } of statistics) {
     bytes +=
       beforeGC.heapStatistics.usedHeapSize -
       afterGC.heapStatistics.usedHeapSize;
   }
-  if (!Number.isFinite(sum) || bytes <= 0)
-    throw Error("Invalid allocation sample");
   return bytes;
 };

@@ -6,6 +6,13 @@ const rows = Array.from(
     `<li class="item" data-index="${i}"><a href="/${i}">Product ${i}</a> <b>$${i + 1}</b></li>`,
 ).join("");
 const page = `<!doctype html><html><head><title>Store</title></head><body><ul>${rows}</ul></body></html>`;
+const inputs = (unique) =>
+  Array.from({ length: 1000 }, (_, i) => {
+    const id = String(i).padStart(3, "0");
+    return `<input data-${unique ? id : "000"}="${id}">`;
+  }).join("");
+const repeatedAttrs = inputs(false);
+const uniqueAttrs = inputs(true);
 const text = "A paragraph without markup. ".repeat(3000);
 const mixed =
   "<section><p>One<div>Two<br><img src=x></div><ul><li>one<li>two</ul></p></br><svg><path/></svg></section>".repeat(
@@ -58,7 +65,7 @@ const comments = "<!--node--><!---><!--a--!><?test><!data>".repeat(1000);
 const cdata = `<![CDATA[${rows}]]>`;
 
 export const snippet = '<p>Hello <a href="/x">world</a>';
-export { page, mixed, feed };
+export { page, mixed, feed, repeatedAttrs, uniqueAttrs };
 
 export const transforms = ({ parse, findAll, remove, serialize }) => ({
   "transform/html": () => {
@@ -153,6 +160,8 @@ export const cases = ({
     "parse/snippet": () => parse(snippet).length,
     "parse/text": () => parse(text)[0].data.length,
     "parse/page": () => parse(page).length,
+    "parse/repeated-attrs": () => parse(repeatedAttrs).length,
+    "parse/unique-attrs": () => parse(uniqueAttrs).length,
     "parse/indexed": () => parse(page, indexed)[1].endIndex,
     "parse/mixed": () => parse(mixed).length,
     "parse/short-blocks": () => parse(blocks).length,
