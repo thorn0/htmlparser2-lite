@@ -20,6 +20,8 @@ test("HTML numeric references and character remapping in both contexts", () => {
     0xdfff,
     0xe000,
     0xffff,
+    0x10080,
+    0x1d800,
     0x1f600,
     0x10ffff,
     0x110000,

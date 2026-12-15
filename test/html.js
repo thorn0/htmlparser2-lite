@@ -43,6 +43,10 @@ const decodeAmp = (text) => text.replaceAll("&amp;", "&");
 
 describe("implied end tags", () => {
   for (const [html, expected] of [
+    [
+      "<head><title>x</title><body>y",
+      "<head><title>x</title></head><body>y</body>",
+    ],
     ["<p>a<div>b</div>", "<p>a</p><div>b</div>"],
     ["<p>a<p>b", "<p>a</p><p>b</p>"],
     ["<p>a<h2>b</h2>", "<p>a</p><h2>b</h2>"],
@@ -365,12 +369,14 @@ describe("text-only elements", () => {
   test("the text of <title> and <textarea> is decoded", () => {
     assert.deepEqual(
       tree(
-        parse("<title>&amp;</title><xmp>&amp;</xmp>", {
-          decodeEntities: decodeAmp,
-        }),
+        parse(
+          "<title>&amp;</title><textarea>&amp;</textarea><xmp>&amp;</xmp>",
+          { decodeEntities: decodeAmp },
+        ),
       ),
       [
         ["tag", "title", [["text", "&"]]],
+        ["tag", "textarea", [["text", "&"]]],
         ["tag", "xmp", [["text", "&amp;"]]],
       ],
     );

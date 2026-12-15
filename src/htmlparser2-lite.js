@@ -6,11 +6,19 @@ const VOID_ELEMENTS = new Set(
 );
 // "svg" and "math" for the elements whose content is SVG and MathML, false
 // for the elements in those whose content is HTML
-const FOREIGN_CONTEXTS = new Map(
-  words("svg math mi mo mn ms mtext annotation-xml foreignObject desc title").map(
-    (name, i) => [name, i < 2 && name],
-  ),
-);
+const FOREIGN_CONTEXTS = new Map([
+  ["svg", "svg"],
+  ["math", "math"],
+  ["mi", false],
+  ["mo", false],
+  ["mn", false],
+  ["ms", false],
+  ["mtext", false],
+  ["annotation-xml", false],
+  ["foreignObject", false],
+  ["desc", false],
+  ["title", false],
+]);
 
 // The case of SVG tag names, which are lowercased with the other ones
 const SVG_TAG_NAMES = new Map(
@@ -20,43 +28,43 @@ const SVG_TAG_NAMES = new Map(
   ).map((name) => [name.toLowerCase(), name]),
 );
 
-// These elements contain only text in HTML, outside SVG and MathML.
-// The first two allow character references. The rest have raw text, which
-// isn't decoded when parsing or escaped when serializing. The last one,
-// plaintext, consumes the rest of the input.
-const TEXT_ONLY = new Map(
-  words("title textarea script style xmp iframe noembed noframes plaintext").map(
-    (name, i) => [
-      name,
-      { _raw: i >= 2, _end: i < 8 && RegExp(`</${name}[\t\n\f\r />]`, "gi") },
-    ],
-  ),
-);
+const TEXT_ONLY = new Map();
+for (const name of words(
+  "title textarea script style xmp iframe noembed noframes plaintext",
+)) {
+  TEXT_ONLY.set(name, {
+    _raw: name != "title" && name != "textarea",
+    _end:
+      name == "plaintext" ? null : new RegExp(`</${name}[\t\n\f\r />]`, "gi"),
+  });
+}
 
-const IMPLIED_CLOSE = new Map(
-  (
-    "tr/tr th td|" +
-    "th/th td|" +
-    "td/td thead th|" +
-    "body/head link script|" +
-    "a|" +
-    "li|" +
-    "p address article aside blockquote details div dl fieldset figcaption figure footer form header hr main nav ol pre section table ul/p|" +
-    "h1 h2 h3 h4 h5 h6/h1 h2 h3 h4 h5 h6 p|" +
-    "select input button datalist textarea output/select input button datalist textarea option optgroup|" +
-    "option|" +
-    "optgroup/optgroup option|" +
-    "dd dt|" +
-    "rt rp|" +
-    "thead tbody tfoot/thead tbody tfoot tr td th"
-  )
-    .split("|")
-    .flatMap((rule) => {
-      const [opened, closed = opened] = rule.split("/");
-      const closedSet = new Set(words(closed));
-      return words(opened).map((name) => [name, closedSet]);
-    }),
+const IMPLIED_CLOSE = new Map();
+const addCloseRule = (opened, closed = opened) => {
+  const closes = new Set(words(closed));
+  for (const name of words(opened)) IMPLIED_CLOSE.set(name, closes);
+};
+
+addCloseRule("tr", "tr th td");
+addCloseRule("th", "th td");
+addCloseRule("td", "td thead th");
+addCloseRule("body", "head link script");
+addCloseRule("a");
+addCloseRule("li");
+addCloseRule(
+  "p address article aside blockquote details div dl fieldset figcaption figure footer form header hr main nav ol pre section table ul",
+  "p",
 );
+addCloseRule("h1 h2 h3 h4 h5 h6", "h1 h2 h3 h4 h5 h6 p");
+addCloseRule(
+  "select input button datalist textarea output",
+  "select input button datalist textarea option optgroup",
+);
+addCloseRule("option");
+addCloseRule("optgroup", "optgroup option");
+addCloseRule("dd dt");
+addCloseRule("rt rp");
+addCloseRule("thead tbody tfoot", "thead tbody tfoot tr td th");
 
 // In tags and attributes, whitespace is space or tab through carriage
 // return except vertical tab. A tag name ends there, at "/" or ">",
@@ -109,6 +117,9 @@ const escape = (str, chars, parent) => {
   return str;
 };
 
+const isC1Control = (point) => (point & ~0x1f) == 0x80;
+const isSurrogate = (point) => (point & ~0x7ff) == 0xd800;
+
 // inAttribute is undefined in XML.
 const decodeReferences = (text, inAttribute) => {
   let out = "";
@@ -135,16 +146,14 @@ const decodeReferences = (text, inAttribute) => {
         if (codePoint <= 0x10ffff) codePoint = codePoint * radix + digit;
         pos++;
       }
-      // HTML remaps some C1 controls (0x80–0x9F).
       if (
         c == 59 &&
         pos > start &&
-        (inAttribute == null || codePoint >> 5 != 4)
+        (inAttribute == null || !isC1Control(codePoint))
       ) {
         pos++;
-        // `>> 11 == 27`: surrogates (0xd800 to 0xdfff)
         decoded = String.fromCodePoint(
-          !codePoint || codePoint > 0x10ffff || codePoint >> 11 == 27
+          codePoint == 0 || codePoint > 0x10ffff || isSurrogate(codePoint)
             ? 0xfffd
             : codePoint,
         );
@@ -186,27 +195,31 @@ const decodeReferences = (text, inAttribute) => {
 };
 
 const MAX_SHORT_REFERENCE = 12;
-let element;
+const MAX_CACHED_REFERENCES = 4096;
+let decoderElement;
 let browserCache;
-let browserCacheSize = 4096;
+let browserCacheSize = MAX_CACHED_REFERENCES;
 
 const decodeBrowser = (reference, inAttribute) => {
-  if (browserCacheSize >= 4096) {
+  if (browserCacheSize >= MAX_CACHED_REFERENCES) {
     browserCache = [{}, {}];
     browserCacheSize = 0;
   }
-  const cache = browserCache[+inAttribute];
+  const cache = browserCache[Number(inAttribute)];
   const slot =
     reference.charCodeAt(1) + reference.charCodeAt(reference.length - 2);
   const hit = cache[slot];
   if (hit?.[0] === reference) return hit[1];
-  let value = cache[reference];
-  if (value != null) return value;
+  const cached = cache[reference];
+  if (cached != null) return cached;
+  decoderElement.innerHTML = inAttribute
+    ? `<a title="${reference}">`
+    : reference;
+  const value = inAttribute
+    ? decoderElement.firstChild.title
+    : decoderElement.textContent;
+  cache[reference] = value;
   browserCacheSize++;
-  element.innerHTML = inAttribute ? `<a title="${reference}">` : reference;
-  value = cache[reference] = inAttribute
-    ? element.firstChild.title
-    : element.textContent;
   if (reference.length <= MAX_SHORT_REFERENCE) cache[slot] = [reference, value];
   return value;
 };
@@ -216,7 +229,9 @@ const decodeXML = (text) => decodeReferences(text);
 const createBrowserDecoder = () => {
   const doc = globalThis.document;
   if (!doc) throw Error("decodeEntities: true needs a DOM");
-  element ??= doc.implementation.createHTMLDocument().createElement("div");
+  decoderElement ??= doc.implementation
+    .createHTMLDocument()
+    .createElement("div");
   return decodeReferences;
 };
 
@@ -699,20 +714,28 @@ const parse = (markup, options = DEFAULT_OPTIONS) => {
   return builder.children ?? [];
 };
 
-// A foreign context (see FOREIGN_CONTEXTS) sets or clears bit 0 of a mode
-const inContext = (mode, context) =>
-  context == null ? mode : context ? mode | 1 : mode & 2;
+const FOREIGN_MODE = 1;
+const XML_MODE = 2;
+
+const inContext = (mode, context) => {
+  if (context == null) return mode;
+  return context ? mode | FOREIGN_MODE : mode & ~FOREIGN_MODE;
+};
 
 // Uses a stack instead of recursion to support any nesting depth
 const serialize = (dom, options = {}) => {
   const { xmlMode, decodeEntities, spaceInSelfClosing } = options;
+  const initialMode =
+    xmlMode == "foreign" ? FOREIGN_MODE : xmlMode ? XML_MODE : 0;
   // Decoded text needs "&" escaped too, and in XML, ">" in text ("]]>"),
   // "<" in attribute values and the content of raw text elements.
   const textChars = decodeEntities ? "&<>" : "<";
   const attributeChars = decodeEntities ? '&<"' : '"';
+  const escapeRawTextModes = decodeEntities
+    ? XML_MODE | FOREIGN_MODE
+    : FOREIGN_MODE;
   let output = "";
-  // Nodes and their modes, in reverse output order. Bit 1 means XML,
-  // bit 0 means SVG or MathML content. End tags need only the string.
+  // Nodes and their modes, in reverse output order. End tags need only the string.
   const stack = [];
 
   // The given nodes are written as in the whole DOM: the nearest ancestor
@@ -730,7 +753,7 @@ const serialize = (dom, options = {}) => {
       (mode = ancestorModes?.get(ancestor)) == null &&
       (context = FOREIGN_CONTEXTS.get(ancestor.name)) == null
     );
-    mode ??= inContext(xmlMode == "foreign" ? 1 : xmlMode ? 2 : 0, context);
+    mode ??= inContext(initialMode, context);
     for (let next = node.parent; i && next != ancestor; next = next.parent) {
       (ancestorModes ??= new Map()).set(next, mode);
     }
@@ -751,7 +774,7 @@ const serialize = (dom, options = {}) => {
       // The content of elements like <foreignObject> is HTML, while they are
       // still written as in SVG
       const context = FOREIGN_CONTEXTS.get(name);
-      if (context) mode |= 1;
+      if (context) mode |= FOREIGN_MODE;
       const childMode = inContext(mode, context);
 
       output += `<${name}`;
@@ -781,15 +804,13 @@ const serialize = (dom, options = {}) => {
       // Escape ">" where it would end the comment early, as in the data of
       // "<![CDATA[-->" (a comment in HTML), where "<!-->" and "<!--->" also
       // do in HTML
-      output += `<!--${data.replace(mode & 2 ? /(--!?)>/g : /(^-?|--!?)>/g, "$1&gt;")}-->`;
+      const commentEnd = mode & XML_MODE ? /(--!?)>/g : /(^-?|--!?)>/g;
+      output += `<!--${data.replace(commentEnd, "$1&gt;")}-->`;
     } else if (type == "cdata") {
       output += `<![CDATA[${children[0].data}]]>`;
     } else if (data) {
-      output += escape(
-        data,
-        textChars,
-        !(decodeEntities ? mode : mode & 1) && node.parent,
-      );
+      const rawTextParent = mode & escapeRawTextModes ? null : node.parent;
+      output += escape(data, textChars, rawTextParent);
     }
   }
 

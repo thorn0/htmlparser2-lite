@@ -20,6 +20,21 @@ test("closing nested elements preserves the mode of pending siblings", () => {
   );
 });
 
+test("XML escaping survives transitions into and out of foreign content", () => {
+  const dom = parse(
+    "<svg><foreignObject><script>a<b</script><br></foreignObject><path/></svg>",
+  );
+  const options = { xmlMode: true, decodeEntities: true };
+  assert.equal(
+    serialize(dom, options),
+    "<svg><foreignObject><script>a&lt;b</script><br/></foreignObject><path/></svg>",
+  );
+  assert.equal(
+    serialize(dom[0].children[0].children, options),
+    "<script>a&lt;b</script><br/>",
+  );
+});
+
 test("quotes in attributes", () => {
   assert.equal(roundTrip("<div a='\"'>z</div>"), '<div a="&quot;">z</div>');
 });
