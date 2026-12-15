@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.2
+
+- Faster HTML entity decoding, especially for numeric character references.
+
 ## 2.3.1
 
 - Faster parsing of short comments and closing of elements left open at the end of input.
