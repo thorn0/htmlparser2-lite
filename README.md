@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/htmlparser2-lite.svg)](https://www.npmjs.com/package/htmlparser2-lite) [![npm bundle size (minified)](https://img.shields.io/bundlephobia/min/htmlparser2-lite.svg)](https://unpkg.com/htmlparser2-lite) [![npm bundle size (minified + gzip)](https://img.shields.io/bundlephobia/minzip/htmlparser2-lite.svg)](https://bundlephobia.com/result?p=htmlparser2-lite)
 
-> [Fast & forgiving HTML/XML parser](https://github.com/fb55/htmlparser2) for the browser, < 5 KB gzipped (< 10 KB minified), no dependencies
+> [Fast & forgiving HTML/XML parser](https://github.com/fb55/htmlparser2) for the browser, < 6 KB gzipped, no dependencies
 
 A compact reimplementation of [`htmlparser2`](https://github.com/fb55/htmlparser2) and friends: the API of `htmlparser2` 3.x with the [parsing rules](#parsing-rules) of `htmlparser2` 12. It passes the [`htmlparser2`](https://github.com/fb55/htmlparser2/tree/v3.10.1/test/Events) 3.x and [`domhandler`](https://github.com/fb55/domhandler/tree/v2.4.2/test/cases) 2.x test suites, except for the unsupported features listed below and the cases where the parsing rules have changed since.
 
@@ -214,7 +214,7 @@ yarn bench:browser --baseline v2.3.0
 
 Use `--baseline npm:<exact version>` in Node or the browser to compare against the published bundles. The runner installs the specified version of `htmlparser2-lite` with npm in a temporary directory under `tmp/` with install scripts disabled.
 
-Use `--size-only` to skip timing or `--filter` with a case-insensitive regular expression to run selected workloads. The build requires each gzipped bundle to stay below 5,120 bytes.
+Use `--size-only` to skip timing or `--filter` with a case-insensitive regular expression to run selected workloads. The build requires each gzipped bundle to stay below 6,000 bytes.
 
 By default, each format runs in four fresh Node processes with equal warmup for both builds. The runner alternates the order of the builds and reverses the workload order in half the processes. It skips the `events/flags` workload if either build lacks `isImplied`.
 

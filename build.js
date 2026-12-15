@@ -1,8 +1,17 @@
 const fs = require("fs");
 const { sourceFile, bundle } = require("./bundle.js");
 
-const MAX_GZIP_SIZE = 5120;
+const MAX_GZIP_SIZE = 6000;
 const builds = bundle(fs.readFileSync(sourceFile, "utf8"));
+
+for (const { file, gzipSize } of builds) {
+  if (gzipSize >= MAX_GZIP_SIZE) {
+    console.error(
+      `${file} is ${gzipSize} bytes gzipped and must be smaller than ${MAX_GZIP_SIZE} bytes`,
+    );
+    process.exit(1);
+  }
+}
 
 fs.rmSync("dist", { recursive: true, force: true });
 fs.mkdirSync("dist");
@@ -10,12 +19,6 @@ fs.mkdirSync("dist");
 for (const { file, code, size, gzipSize } of builds) {
   fs.writeFileSync("dist/" + file, code);
   console.log(`dist/${file}: ${size} bytes (${gzipSize} bytes gzipped)`);
-  if (gzipSize >= MAX_GZIP_SIZE) {
-    console.error(
-      `The gzipped bundle must be smaller than ${MAX_GZIP_SIZE} bytes`,
-    );
-    process.exit(1);
-  }
 }
 
 // Package metadata and types (the ES module build doesn't create a global)

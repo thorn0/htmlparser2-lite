@@ -1,6 +1,6 @@
+const { gzipSync } = require("node:zlib");
 const acorn = require("acorn");
 const UglifyJS = require("uglify-js");
-const optimizeNames = require("./optimize-names.js");
 
 const sourceFile = "src/htmlparser2-lite.js";
 
@@ -8,6 +8,13 @@ const sourceFile = "src/htmlparser2-lite.js";
 // query in package.json ("baseline widely available with downstream"). Only
 // syntax is checked, not built-ins.
 const ECMA_VERSION = 2022;
+
+const measureBundle = (file, code) => ({
+  file,
+  code,
+  size: Buffer.byteLength(code),
+  gzipSize: gzipSync(code, { level: 9 }).length,
+});
 
 // Compile both entry points in memory so benchmarks can compare revisions
 // with the same minifier and settings without changing dist/.
@@ -55,13 +62,9 @@ const bundle = (source) => {
       mangle: { properties: { regex: /^_[a-zA-Z]/ } },
     });
     if (result.error) throw result.error;
-    const { code, gzipSize } = optimizeNames(
-      result.code,
-      sourceType === "module",
-    );
-    acorn.parse(code, { ecmaVersion: ECMA_VERSION, sourceType });
-    return { file, code, size: Buffer.byteLength(code), gzipSize };
+    acorn.parse(result.code, { ecmaVersion: ECMA_VERSION, sourceType });
+    return measureBundle(file, result.code);
   });
 };
 
-module.exports = { sourceFile, bundle };
+module.exports = { sourceFile, bundle, measureBundle };

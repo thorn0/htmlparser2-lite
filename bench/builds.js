@@ -1,8 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync, execSync } = require("node:child_process");
-const { gzipSync } = require("node:zlib");
-const { sourceFile, bundle } = require("../bundle.js");
+const { sourceFile, bundle, measureBundle } = require("../bundle.js");
 
 const root = path.join(__dirname, "..");
 const git = (...args) =>
@@ -29,11 +28,9 @@ function published(version) {
     const pkg = JSON.parse(read("package.json"));
     if (pkg.name !== name || pkg.version !== version)
       throw Error(`Expected ${name}@${version}`);
-    return ["htmlparser2-lite.js", "htmlparser2-lite.mjs"].map((file) => {
-      const code = read(file);
-      const gzipSize = gzipSync(code, { level: 9 }).length;
-      return { file, code, size: Buffer.byteLength(code), gzipSize };
-    });
+    return ["htmlparser2-lite.js", "htmlparser2-lite.mjs"].map((file) =>
+      measureBundle(file, read(file)),
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
