@@ -12,6 +12,19 @@ function check(input) {
   assert.equal(a.children[0].data, decodeHTML(input));
 }
 
+test("numeric references without digits stay literal before the next reference", () => {
+  check("&#x;&#X;&#;&#x&copy;&#&amp;&#Xg;&#x");
+});
+
+test("a partial end tag in title or textarea still allows references", () => {
+  for (const tag of ["title", "textarea"]) {
+    const [node] = parse(`<${tag}><&amp; </&copy; </t&#65;</${tag}>`, {
+      decodeEntities: true,
+    });
+    assert.equal(node.children[0].data, "<& </© </tA");
+  }
+});
+
 test("HTML numeric references and character remapping in both contexts", () => {
   const points = [
     ...Array.from({ length: 161 }, (_, i) => i),

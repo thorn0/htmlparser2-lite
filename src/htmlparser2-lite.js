@@ -146,11 +146,8 @@ const decodeReferences = (text, inAttribute) => {
         if (codePoint <= 0x10ffff) codePoint = codePoint * radix + digit;
         pos++;
       }
-      if (
-        c == 59 &&
-        pos > start &&
-        (inAttribute == null || !isC1Control(codePoint))
-      ) {
+      if (pos == start) continue;
+      if (c == 59 && (inAttribute == null || !isC1Control(codePoint))) {
         pos++;
         decoded = String.fromCodePoint(
           codePoint == 0 || codePoint > 0x10ffff || isSurrogate(codePoint)

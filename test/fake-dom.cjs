@@ -10,12 +10,17 @@ const createElement = () => ({
   textContent: "",
   set innerHTML(html) {
     const [, attribute] = /^<a title="([^"]*)">$/.exec(html) ?? [];
-    if (attribute != null && REFERENCE.test(attribute)) {
-      this.firstChild = { title: decodeHTMLAttribute(attribute) };
-    } else if (REFERENCE.test(html)) {
-      this.textContent = decodeHTML(html);
-    } else {
+    const reference = attribute ?? html;
+    if (reference.startsWith("&#") && !/^&#(?:\d|x[\da-f])/i.test(reference)) {
+      throw Error(`Numeric reference without digits: ${reference}`);
+    }
+    if (!REFERENCE.test(reference)) {
       throw Error(`Not a single character reference: ${html}`);
+    }
+    if (attribute != null) {
+      this.firstChild = { title: decodeHTMLAttribute(attribute) };
+    } else {
+      this.textContent = decodeHTML(html);
     }
   },
 });
