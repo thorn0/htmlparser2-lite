@@ -34,6 +34,8 @@ test("HTML numeric references and character remapping in both contexts", () => {
 });
 
 test("numeric and named references share a single decoding pass", () => {
+  check("&copy;=&copy=&copy;==&nbsp;=&#128;=&#x9f;=&#128=&#x9f=");
+  check("&#65abc=&#x41z;=&#x;=&unknown;=&&copy;=x");
   check("a&#38;amp;&amp;#65;&#x26;#x41;&#x22;=&#60;tag&#62;&copy=2&copy;");
   check("&#65x&#65=&#x41u&#x41=&#65&amp;&#65;&#x1f600;&copyA&copy=1");
   check("&unknown;&#;&#x;&#Xg;&#x+1;&#-1;&#0x41;&#1e2;&&#x41; & &#");

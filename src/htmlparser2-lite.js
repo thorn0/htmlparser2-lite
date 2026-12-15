@@ -93,22 +93,23 @@ const xmlDirectiveName = (value) => value.split(/[\s/]/, 1)[0];
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 
-// Checking first is much faster: most strings have nothing to replace, and
-// replaceAll is slow even when it finds nothing
 const escape = (str, chars, parent) => {
   for (const char of chars) {
-    if (str.includes(char)) {
-      // Check for raw text only when there's something to escape, before
-      // building a potentially large replacement. Raw names are shorter
-      // than 10 characters, so only that many need to be lowercased.
+    let start = 0;
+    let out = "";
+    let end;
+    while ((end = str.indexOf(char, start)) >= 0) {
       if (
+        !start &&
         parent &&
         TEXT_ONLY.get(parent.name?.slice(0, 10).toLowerCase())?._raw
       ) {
         return str;
       }
-      str = str.replaceAll(char, ESCAPES[char]);
+      out += str.slice(start, end) + ESCAPES[char];
+      start = end + 1;
     }
+    if (start) str = out + str.slice(start);
   }
   return str;
 };
@@ -118,14 +119,13 @@ const decodeReferences = (text, inAttribute) => {
   let out = "";
   let last = 0;
   let pos = 0;
-  let amp;
-  while ((amp = text.indexOf("&", pos)) >= 0) {
-    pos = amp + 1;
+  while (text.startsWith("&", pos) || (pos = text.indexOf("&", pos)) >= 0) {
+    const amp = pos++;
     let decoded;
     const c1 = text.charCodeAt(pos);
     if (c1 == 35) {
-      const hex = (text.charCodeAt(++pos) | 32) == 120;
-      if (hex) pos++;
+      const radix = (text.charCodeAt(++pos) | 32) == 120 ? 16 : 10;
+      if (radix == 16) pos++;
       const start = pos;
       let codePoint = 0;
       let c;
@@ -134,11 +134,10 @@ const decodeReferences = (text, inAttribute) => {
         c = text.charCodeAt(pos);
         let digit;
         if (isDigit(c)) digit = c - 48;
-        else if (hex && (c | 32) >= 97 && (c | 32) <= 102)
+        else if (radix == 16 && (c | 32) >= 97 && (c | 32) <= 102)
           digit = (c | 32) - 87;
         else break;
-        if (codePoint <= 0x10ffff)
-          codePoint = codePoint * (hex ? 16 : 10) + digit;
+        if (codePoint <= 0x10ffff) codePoint = codePoint * radix + digit;
         pos++;
       }
       // HTML remaps some C1 controls (0x80–0x9F).
@@ -149,10 +148,11 @@ const decodeReferences = (text, inAttribute) => {
       ) {
         pos++;
         // `>> 11 == 27`: surrogates (0xd800 to 0xdfff)
-        decoded =
+        decoded = String.fromCodePoint(
           !codePoint || codePoint > 0x10ffff || codePoint >> 11 == 27
-            ? "\uFFFD"
-            : String.fromCodePoint(codePoint);
+            ? 0xfffd
+            : codePoint,
+        );
       }
     } else if (c1 == 97) {
       if (text.startsWith("mp;", pos + 1)) {
@@ -171,8 +171,7 @@ const decodeReferences = (text, inAttribute) => {
     }
     if (!decoded) {
       if (inAttribute == null) continue;
-      // Only &[#\w]+;?=? may reach innerHTML.
-      pos = amp + 1;
+      // Only &[#\w]+[;=]? may reach innerHTML.
       let c;
       while (
         isLetter((c = text.charCodeAt(pos))) ||
@@ -181,11 +180,11 @@ const decodeReferences = (text, inAttribute) => {
         c == 95
       ) pos++;
       if (pos == amp + 1) continue;
-      if (c == 59) pos++;
-      if (text[pos] == "=") pos++;
+      if (c == 59 || c == 61) pos++;
       decoded = decodeBrowser(text.slice(amp, pos), inAttribute);
     }
-    out += amp > last ? text.slice(last, amp) + decoded : decoded;
+    if (amp > last) out += text.slice(last, amp);
+    out += decoded;
     last = pos;
   }
   return out + text.slice(last);
@@ -376,15 +375,13 @@ const run = (parser, handler, options, input) => {
           width = input[from] == ">" ? 1 : 2;
         } else {
           close = input.indexOf("--", from);
-          if (
-            close >= 0 &&
-            input[close + 2] != ">" &&
-            !input.startsWith("!>", close + 2)
-          ) {
+          if (close < 0 || input[close + 2] == ">") width = 3;
+          else if (input.startsWith("!>", close + 2)) width = 4;
+          else {
             COMMENT_END.lastIndex = close;
             close = COMMENT_END.exec(input)?.index ?? -1;
+            width = COMMENT_END.lastIndex - close;
           }
-          width = input[close + 2] == "!" ? 4 : 3;
         }
       } else {
         if (cdata) from += 7;
@@ -534,7 +531,7 @@ const run = (parser, handler, options, input) => {
       !foreignContext &&
       TEXT_ONLY.get(lowerCase(name, !lowerCaseTags));
     if (stack.push(name) > UNCOUNTED_DEPTH) {
-      openCounts ??= { __proto__: null };
+      openCounts ??= Object.create(null);
       openCounts[name] = (openCounts[name] | 0) + 1;
     }
     if (context != null) {
@@ -675,13 +672,7 @@ function onprocessinginstruction(name, data) {
 
 const DEFAULT_OPTIONS = {};
 const parse = (markup, options = DEFAULT_OPTIONS) => {
-  // Plain text with default options needs no parser state. Check the first
-  // character before searching, as most markup starts with a tag.
-  if (
-    options === DEFAULT_OPTIONS &&
-    markup?.[0] != "<" &&
-    !markup?.includes("<")
-  ) {
+  if (options === DEFAULT_OPTIONS && !markup?.includes("<")) {
     return markup ? [dataNode("text", markup)] : [];
   }
   const builder = {
@@ -780,7 +771,7 @@ const serialize = (dom, options = {}) => {
         if (mode || !VOID_ELEMENTS.has(name)) {
           stack.push(`</${name}>`);
         }
-        for (let i = children?.length ?? 0; i--; ) {
+        for (let i = children?.length; i--; ) {
           stack.push(childMode, children[i]);
         }
       }
@@ -797,7 +788,7 @@ const serialize = (dom, options = {}) => {
       output += escape(
         data,
         textChars,
-        !(mode & (decodeEntities ? 3 : 1)) && node.parent,
+        !(decodeEntities ? mode : mode & 1) && node.parent,
       );
     }
   }
@@ -947,8 +938,10 @@ const create = (name, ...definitions) => {
   const node = elementNode(tagType(tagName), tagName, attribs, children);
 
   if (linked) unlink(children);
-  for (let i = 0; i < children.length; i++) {
-    link(children[i], node, children[i - 1] ?? null, null);
+  let prev = null;
+  for (const child of children) {
+    link(child, node, prev, null);
+    prev = child;
   }
 
   return node;

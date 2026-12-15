@@ -56,6 +56,20 @@ test("ignore empty children", () => {
   assert.equal(htmlparser.serialize(node), "<div>xy</div>");
 });
 
+test("links children across nested definitions", () => {
+  const child = htmlparser.create("em");
+  const parent = htmlparser.create("p", "a", [[child]], "b");
+  const [first, middle, last] = parent.children;
+  assert.equal(middle, child);
+  assert.equal(first.prev, null);
+  assert.equal(first.next, middle);
+  assert.equal(middle.prev, first);
+  assert.equal(middle.next, last);
+  assert.equal(last.prev, middle);
+  assert.equal(last.next, null);
+  for (const node of parent.children) assert.equal(node.parent, parent);
+});
+
 test("maintains consistency of the donor tree when taking nodes from it", () => {
   var donor = htmlparser.parse(
     "<p>foo <strong>bar</strong><em>baz</em></p>",

@@ -20,6 +20,9 @@ const hex = numeric((n) => `&#x${n.toString(16)};`);
 const decimal = numeric((n) => `&#${n};`);
 const named = paragraph("&nbsp;&copy;&euro;&raquo;".repeat(256));
 const mixed = paragraph("&amp;&#65;&#x1f600;&copy;".repeat(256));
+const spaced = paragraph(
+  "Tom &amp; Jerry &#8212; cartoons &#x1f600; &copy; 1940. ".repeat(256),
+);
 
 function browserCases(lib) {
   const workloads = cases(lib);
@@ -39,6 +42,7 @@ function browserCases(lib) {
   workloads["browser/decimal-warm"] = () => decode(decimal[0]);
   workloads["browser/named"] = () => decode(named);
   workloads["browser/mixed"] = () => decode(mixed);
+  workloads["browser/spaced"] = () => decode(spaced);
   for (const [i, { markup, xmlMode }] of pages.entries()) {
     const raw = xmlMode ? { xmlMode } : undefined;
     const decoded = { xmlMode, decodeEntities: true };

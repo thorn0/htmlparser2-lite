@@ -77,6 +77,12 @@ export const cases = ({
   const raw = parse(script);
   const nested = parse(deep);
   const feedDom = parse(feed, xml);
+  const escaped = parse(
+    '<a title="&quot;A&amp;B&quot; &lt; C">A &amp; B &lt; C &gt; D</a>'.repeat(
+      1000,
+    ),
+    xml,
+  );
   const [list] = parse(`<ul>${rows}</ul>`);
   const item = create("li", "new");
   const titleLength = (markup, options) =>
@@ -139,6 +145,7 @@ export const cases = ({
     "events/flags": hasFlags && events(mixed, {}, true),
     "serialize/page": () => consume(serialize(dom)),
     "serialize/feed": () => consume(serialize(feedDom, xml)),
+    "serialize/escaped": () => consume(serialize(escaped, xml)),
     "serialize/script": () => consume(serialize(raw)),
     "serialize/deep": () => consume(serialize(nested)),
     "findOne/first": () => findOne("a", dom).attribs.href.length,

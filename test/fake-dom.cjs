@@ -3,7 +3,7 @@
 // only single character references are passed to it.
 const { decodeHTML, decodeHTMLAttribute } = require("entities");
 
-const REFERENCE = /^&[#\w]+;?=?$/;
+const REFERENCE = /^&[#\w]+[;=]?$/;
 
 const createElement = () => ({
   firstChild: null,

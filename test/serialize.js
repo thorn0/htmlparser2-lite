@@ -28,6 +28,18 @@ test("unescaped less-than", () => {
   assert.equal(roundTrip("a < b"), "a &lt; b");
 });
 
+test("repeated escapes in text and attributes", () => {
+  const node = htmlparser.create("p", { title: '&&<<"">' }, '&&<<>>"');
+  assert.equal(
+    serialize(node, { decodeEntities: true }),
+    '<p title="&amp;&amp;&lt;&lt;&quot;&quot;>">&amp;&amp;&lt;&lt;&gt;&gt;"</p>',
+  );
+  assert.equal(
+    serialize(node),
+    '<p title="&&<<&quot;&quot;>">&&&lt;&lt;>>"</p>',
+  );
+});
+
 test("recognizeSelfClosing", () => {
   assert.equal(
     roundTrip("<x1/><x2/>", { recognizeSelfClosing: true }),
