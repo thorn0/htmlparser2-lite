@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.5
+
+- Faster parsing of adjacent tags and scanning of tag and attribute names.
+- Faster serialization with fewer temporary allocations for repeated tag names.
+- Local benchmarks for HTML, RSS and SVG edits in Node and the browser.
+- Both bundles are about 5.37 KB gzipped, up from 5.25 KB.
+
 ## 2.3.4
 
 - Numeric references without digits, such as `&#x;`, stay literal when decoding HTML in the browser.
