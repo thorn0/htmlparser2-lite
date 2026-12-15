@@ -243,7 +243,7 @@ After `yarn build`, run `yarn bench:memory` to profile the UMD bundle in Node. E
 
 #### Browser runs
 
-`yarn bench:browser` writes an offline page to `tmp/bench.html`. Open the printed URL in a browser and keep the tab in the foreground until it finishes. By default, each format runs four times with fresh copies of the bundles in the same tab. HTML entity benchmarks cover decimal, hexadecimal, named and mixed references in text and attributes. Warm cases repeat one input. Cold cases rotate through three disjoint sets of numeric references.
+`yarn bench:browser` writes an offline page to `tmp/bench.html`. Open the printed URL in a browser and keep the tab in the foreground until it finishes. By default, each format runs four times with fresh copies of the bundles in the same tab. HTML entity benchmarks cover decimal, hexadecimal, named and mixed references in text and attributes. Warm cases repeat one input. Cold cases rotate through three disjoint sets of numeric references. `browser/unknown-new` cycles through more unknown names than the cache holds. `browser/unknown-repeat` repeats three unknown names.
 
 Use `--html` and `--xml` to include local UTF-8 files. Each file runs with entity decoding off and on. Both flags are repeatable.
 

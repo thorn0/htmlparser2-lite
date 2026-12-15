@@ -18,6 +18,10 @@ const numeric = (format) =>
   );
 const hex = numeric((n) => `&#x${n.toString(16)};`);
 const decimal = numeric((n) => `&#${n};`);
+const unknown = Array.from({ length: 4 }, (_, i) =>
+  paragraph(Array.from({ length: 1024 }, (_, j) => `&ref${i}z${j};`).join("")),
+);
+const repeated = paragraph("&unique;&query=3&unknown;".repeat(320));
 const named = paragraph("&nbsp;&copy;&euro;&raquo;".repeat(256));
 const mixed = paragraph("&amp;&#65;&#x1f600;&copy;".repeat(256));
 const spaced = paragraph(
@@ -49,6 +53,8 @@ function browserCases(lib) {
   workloads["browser/mixed"] = () => decode(mixed);
   workloads["browser/spaced"] = () => decode(spaced);
   workloads["browser/prose"] = () => decode(prose);
+  workloads["browser/unknown-new"] = rotate(unknown);
+  workloads["browser/unknown-repeat"] = () => decode(repeated);
   for (const [i, { markup, xmlMode }] of pages.entries()) {
     const raw = xmlMode ? { xmlMode } : undefined;
     const decoded = { xmlMode, decodeEntities: true };

@@ -65,3 +65,11 @@ test("cached references match the entire spelling and decoding context", () => {
   check(Array.from({ length: 4100 }, (_, i) => `&unknown${i};`).join(""));
   check(refs);
 });
+
+test("colliding short references keep their values across cache resets", () => {
+  const refs = "&cent;&conint;&conint;&cent=2&cent=2&cent;&conint;";
+  check(refs);
+  const distinct = Array.from({ length: 4100 }, (_, i) => `&c${i}t;`);
+  check(distinct.join("") + refs);
+  check(refs + distinct.slice(-10).join(""));
+});

@@ -199,14 +199,14 @@ let browserCacheSize = MAX_CACHED_REFERENCES;
 
 const decodeBrowser = (reference, inAttribute) => {
   if (browserCacheSize >= MAX_CACHED_REFERENCES) {
-    browserCache = [{}, {}];
+    browserCache = [Object.create(null), Object.create(null)];
     browserCacheSize = 0;
   }
   const cache = browserCache[Number(inAttribute)];
   const slot =
     reference.charCodeAt(1) + reference.charCodeAt(reference.length - 2);
-  const hit = cache[slot];
-  if (hit?.[0] === reference) return hit[1];
+  const entry = cache[slot];
+  if (entry?.[0] === reference) return entry[1];
   const cached = cache[reference];
   if (cached != null) return cached;
   decoderElement.innerHTML = inAttribute
@@ -217,7 +217,14 @@ const decodeBrowser = (reference, inAttribute) => {
     : decoderElement.textContent;
   cache[reference] = value;
   browserCacheSize++;
-  if (reference.length <= MAX_SHORT_REFERENCE) cache[slot] = [reference, value];
+  if (reference.length <= MAX_SHORT_REFERENCE) {
+    if (entry) {
+      entry[0] = reference;
+      entry[1] = value;
+    } else {
+      cache[slot] = [reference, value];
+    }
+  }
   return value;
 };
 
