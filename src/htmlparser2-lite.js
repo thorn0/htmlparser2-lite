@@ -38,27 +38,29 @@ const TEXT_ONLY = new Map(
 // element in `both` or `opened` closes one in `both` or `closed`, e.g. "th/td"
 // for <th> closing <th> or <td> (shorter than listing the names twice)
 const IMPLIED_CLOSE = new Map(
-  [
-    "tr/th td",
-    "th/td",
-    "td/thead th",
-    "/head link script/body",
-    "a",
-    "li",
-    "p//address article aside blockquote details div dl fieldset figcaption figure footer form header hr main nav ol pre section table ul",
-    "h1 h2 h3 h4 h5 h6/p",
-    "select input button datalist textarea/option optgroup/output",
-    "option",
-    "optgroup/option",
-    "dd dt",
-    "rt rp",
-    "thead tbody tfoot/tr td th",
-  ].flatMap((rule) => {
-    const [both, closed, opened] = rule.split("/");
-    const names = (only = "") => words(`${both} ${only}`.trim());
-    const closedSet = new Set(names(closed));
-    return names(opened).map((name) => [name, closedSet]);
-  }),
+  (
+    "tr/th td|" +
+    "th/td|" +
+    "td/thead th|" +
+    "/head link script/body|" +
+    "a|" +
+    "li|" +
+    "p//address article aside blockquote details div dl fieldset figcaption figure footer form header hr main nav ol pre section table ul|" +
+    "h1 h2 h3 h4 h5 h6/p|" +
+    "select input button datalist textarea/option optgroup/output|" +
+    "option|" +
+    "optgroup/option|" +
+    "dd dt|" +
+    "rt rp|" +
+    "thead tbody tfoot/tr td th"
+  )
+    .split("|")
+    .flatMap((rule) => {
+      const [both, closed, opened] = rule.split("/");
+      const names = (only = "") => words(`${both} ${only}`.trim());
+      const closedSet = new Set(names(closed));
+      return names(opened).map((name) => [name, closedSet]);
+    }),
 );
 
 // In tags and attributes, whitespace is space or tab through carriage
@@ -87,15 +89,14 @@ const { isArray } = Array;
 const lowerCase = (str, enabled) => (enabled ? str.toLowerCase() : str);
 
 // In XML the directive name ends at whitespace or a slash
-const xmlDirectiveName = (value) => value.match(/^[^\s/]*/)[0];
+const xmlDirectiveName = (value) => value.split(/[\s/]/, 1)[0];
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 
 // Checking first is much faster: most strings have nothing to replace, and
 // replaceAll is slow even when it finds nothing
 const escape = (str, chars, parent) => {
-  for (let i = 0; i < chars.length; i++) {
-    const char = chars[i];
+  for (const char of chars) {
     if (str.includes(char)) {
       // Check for raw text only when there's something to escape, before
       // building a potentially large replacement. Raw names are shorter
@@ -114,7 +115,6 @@ const escape = (str, chars, parent) => {
 
 // inAttribute is undefined in XML.
 const decodeReferences = (text, inAttribute) => {
-  const html = inAttribute != null;
   let out = "";
   let last = 0;
   let pos = 0;
@@ -141,11 +141,11 @@ const decodeReferences = (text, inAttribute) => {
           codePoint = codePoint * (hex ? 16 : 10) + digit;
         pos++;
       }
-      // HTML remaps some C1 controls.
+      // HTML remaps some C1 controls (0x80–0x9F).
       if (
         c == 59 &&
         pos > start &&
-        (!html || codePoint < 128 || codePoint > 159)
+        (inAttribute == null || codePoint >> 5 != 4)
       ) {
         pos++;
         // `>> 11 == 27`: surrogates (0xd800 to 0xdfff)
@@ -170,7 +170,7 @@ const decodeReferences = (text, inAttribute) => {
       pos += 5;
     }
     if (!decoded) {
-      if (!html) continue;
+      if (inAttribute == null) continue;
       // Only &[#\w]+;?=? may reach innerHTML.
       pos = amp + 1;
       let c;
@@ -185,11 +185,10 @@ const decodeReferences = (text, inAttribute) => {
       if (text[pos] == "=") pos++;
       decoded = decodeBrowser(text.slice(amp, pos), inAttribute);
     }
-    if (amp > last) out += text.slice(last, amp);
-    out += decoded;
+    out += amp > last ? text.slice(last, amp) + decoded : decoded;
     last = pos;
   }
-  return last ? out + text.slice(last) : text;
+  return out + text.slice(last);
 };
 
 // Inert element and bounded caches for text and attributes. Keys start with "&".
@@ -213,10 +212,9 @@ const decodeBrowser = (reference, inAttribute) => {
 const decodeXML = (text) => decodeReferences(text);
 
 const createBrowserDecoder = () => {
-  if (!globalThis.document) {
-    throw Error("decodeEntities: true needs a DOM, pass a function");
-  }
-  element ??= document.implementation.createHTMLDocument().createElement("div");
+  const doc = globalThis.document;
+  if (!doc) throw Error("decodeEntities: true needs a DOM");
+  element ??= doc.implementation.createHTMLDocument().createElement("div");
   return decodeReferences;
 };
 
@@ -234,10 +232,10 @@ const run = (parser, handler, options, input) => {
   const { xmlMode, decodeEntities, recognizeSelfClosing, recognizeCDATA } =
     options;
   const lowerCaseTags = options.lowerCaseTags ?? !xmlMode;
-  const decode =
-    typeof decodeEntities == "function"
-      ? decodeEntities
-      : decodeEntities && (xmlMode ? decodeXML : createBrowserDecoder());
+  const customDecoder = typeof decodeEntities == "function";
+  const decode = customDecoder
+    ? decodeEntities
+    : decodeEntities && (xmlMode ? decodeXML : createBrowserDecoder());
   const lowerCaseAttributeNames = options.lowerCaseAttributeNames ?? !xmlMode;
 
   const stack = [];
@@ -271,8 +269,9 @@ const run = (parser, handler, options, input) => {
   // names (in SVG, or when closing an open element, which can only be in
   // <svg>) and renames <image> to <img> (outside SVG and MathML)
   const tagName = (name) => {
-    name = lowerCase(name, lowerCaseTags);
-    if (xmlMode || !lowerCaseTags) return name;
+    if (!lowerCaseTags) return name;
+    name = name.toLowerCase();
+    if (xmlMode) return name;
     if (foreignContext != null) {
       const svgName = SVG_TAG_NAMES.get(name);
       if (foreignContext == "svg" || (svgName && isOpen(svgName))) {
@@ -376,18 +375,16 @@ const run = (parser, handler, options, input) => {
           close = from;
           width = input[from] == ">" ? 1 : 2;
         } else {
-          // Usually the first "--" starts the delimiter. Fall back to the
-          // regexp for internal or overlapping runs of dashes.
           close = input.indexOf("--", from);
-          width = 3;
-          if (close >= 0 && input[close + 2] != ">") {
-            if (input.startsWith("!>", close + 2)) width = 4;
-            else {
-              COMMENT_END.lastIndex = close;
-              close = COMMENT_END.exec(input)?.index ?? -1;
-              width = COMMENT_END.lastIndex - close;
-            }
+          if (
+            close >= 0 &&
+            input[close + 2] != ">" &&
+            !input.startsWith("!>", close + 2)
+          ) {
+            COMMENT_END.lastIndex = close;
+            close = COMMENT_END.exec(input)?.index ?? -1;
           }
+          width = input[close + 2] == "!" ? 4 : 3;
         }
       } else {
         if (cdata) from += 7;
@@ -447,16 +444,17 @@ const run = (parser, handler, options, input) => {
     }
 
     if (closing) {
-      const close = tag ? input.indexOf(">", index) : index;
-      if (close < 0) break;
-      index = close + 1;
-      setPosition(start, close);
+      if (tag) {
+        index = input.indexOf(">", index);
+        if (index < 0) break;
+      }
+      setPosition(start, index++);
       if (!tag) pop(false);
       else closeTag(tagName(tag));
       continue;
     }
 
-    setPosition(start, index - 1);
+    if (customDecoder) setPosition(start, index - 1);
     const name = tagName(tag);
     const attribs = {};
     let slash = false;
@@ -467,7 +465,7 @@ const run = (parser, handler, options, input) => {
     while ((c = input.charCodeAt(index)) != GT) {
       if (index >= length) break scan;
       if (c == SLASH || isSpace(c)) {
-        if (c == SLASH) slash = true;
+        slash ||= c == SLASH;
         index++;
         continue;
       }
@@ -485,9 +483,8 @@ const run = (parser, handler, options, input) => {
         } while (isSpace(c));
         if (c == 34 || c == 39) {
           // Double or single quotes
-          const quote = input[index];
-          from = ++index;
-          index = input.indexOf(quote, from);
+          from = index + 1;
+          index = input.indexOf(input[index], from);
           if (index < 0) break scan;
           value = input.slice(from, index++);
         } else {
@@ -511,9 +508,11 @@ const run = (parser, handler, options, input) => {
       // A <form> in another one is ignored
       if (name == "form" && isOpen(name)) continue;
       // Elements closed implicitly by this tag end right before it
-      setPosition(start, start - 1);
       const closes = IMPLIED_CLOSE.get(name);
-      while (closes?.has(stack.at(-1))) pop(true);
+      while (closes?.has(stack.at(-1))) {
+        setPosition(start, start - 1);
+        pop(true);
+      }
     }
     setPosition(start, index - 1);
 
@@ -521,9 +520,7 @@ const run = (parser, handler, options, input) => {
     // (e.g. <svg/>). Elements closed immediately never need a stack entry.
     const isVoid = !xmlMode && VOID_ELEMENTS.has(name);
     const context =
-      xmlMode || isVoid
-        ? undefined
-        : (FOREIGN_CONTEXTS.get(name) ?? foreignContext);
+      xmlMode || isVoid ? null : (FOREIGN_CONTEXTS.get(name) ?? foreignContext);
     handler.onopentag?.(name, attribs, false);
     if (isVoid || (slash && (xmlMode || recognizeSelfClosing || context))) {
       handler.onclosetag?.(name, true);
@@ -608,7 +605,7 @@ const dataNode = (type, data) => ({
 
 // The DOM builder shares its callbacks across parses. Underscored
 // properties are internal, the build shortens their names.
-const addNode = (builder, node) => {
+const addNode = (builder, node, open) => {
   const parent = builder._current;
   const prev = builder._prev;
   link(node, parent, prev, null);
@@ -618,7 +615,7 @@ const addNode = (builder, node) => {
   // to avoid the extra capacity reserved by the first push.
   if (parent && !prev) parent.children = [node];
   else (parent?.children ?? builder._dom).push(node);
-  if (node.children) {
+  if (open) {
     // An element or CDATA section is open now
     builder._current = node;
     builder._prev = null;
@@ -630,19 +627,21 @@ const addNode = (builder, node) => {
 function onopentag(name, attribs) {
   addNode(
     this,
-    elementNode(this._xmlMode ? "tag" : tagType(name), name, attribs, []),
+    elementNode(this._xmlMode ? "tag" : tagType(name), name, attribs, null),
+    true,
   );
 }
 
 function onclosetag() {
   const element = this._current;
+  element.children ??= [];
   if (this._withEndIndices) element.endIndex = this.endIndex;
   this._current = element.parent;
   this._prev = element;
 }
 
 function oncdatastart() {
-  addNode(this, { type: "cdata", children: [] });
+  addNode(this, { type: "cdata", children: null }, true);
 }
 
 function ontext(data) {
@@ -686,8 +685,6 @@ const parse = (markup, options = DEFAULT_OPTIONS) => {
     return markup ? [dataNode("text", markup)] : [];
   }
   const builder = {
-    startIndex: 0,
-    endIndex: 0,
     _dom: [],
     // The current parent and its last child, both null initially.
     _current: null,
@@ -722,7 +719,6 @@ const serialize = (dom, options = {}) => {
   // "<" in attribute values and the content of raw text elements.
   const textChars = decodeEntities ? "&<>" : "<";
   const attributeChars = decodeEntities ? '&<"' : '"';
-  const escapedModes = decodeEntities ? 3 : 1;
   let output = "";
   // Nodes and their modes, in reverse output order. Bit 1 means XML,
   // bit 0 means SVG or MathML content. End tags need only the string.
@@ -747,19 +743,18 @@ const serialize = (dom, options = {}) => {
     for (let next = node.parent; i && next != ancestor; next = next.parent) {
       (ancestorModes ??= new Map()).set(next, mode);
     }
-    stack.push(node, mode);
+    stack.push(mode, node);
   }
 
   while (stack.length) {
-    const entry = stack.pop();
-    const node = isString(entry) ? entry : stack.pop();
+    const node = stack.pop();
     if (isString(node)) {
       output += node;
       continue;
     }
 
-    let mode = entry;
-    const { type, name, data, attribs, children, parent } = node;
+    let mode = stack.pop();
+    const { type, name, data, attribs, children } = node;
 
     if (isTag(node)) {
       // The content of elements like <foreignObject> is HTML, while they are
@@ -786,7 +781,7 @@ const serialize = (dom, options = {}) => {
           stack.push(`</${name}>`);
         }
         for (let i = children?.length ?? 0; i--; ) {
-          stack.push(children[i], childMode);
+          stack.push(childMode, children[i]);
         }
       }
     } else if (type == "directive") {
@@ -799,7 +794,11 @@ const serialize = (dom, options = {}) => {
     } else if (type == "cdata") {
       output += `<![CDATA[${children[0].data}]]>`;
     } else if (data) {
-      output += escape(data, textChars, !(mode & escapedModes) && parent);
+      output += escape(
+        data,
+        textChars,
+        !(mode & (decodeEntities ? 3 : 1)) && node.parent,
+      );
     }
   }
 
@@ -914,20 +913,19 @@ const create = (name, ...definitions) => {
   let linked;
 
   const add = (list) => {
-    for (let i = 0; i < list.length; i++) {
-      const definition = list[i];
+    for (const definition of list) {
       if (!definition) continue;
       if (isArray(definition)) add(definition);
       else if (isString(definition)) {
         children.push(dataNode("text", definition));
       } else if (typeof definition == "object") {
-        const { type, parent, prev, next } = definition;
+        const { type } = definition;
         if (
           type == "text" || type == "comment"
             ? isString(definition.data)
             : isTag(definition) && isString(definition.name)
         ) {
-          linked ||= parent || prev || next;
+          linked ||= definition.parent || definition.prev || definition.next;
           children.push(definition);
         } else {
           Object.assign(attribs, definition);
@@ -939,9 +937,10 @@ const create = (name, ...definitions) => {
 
   let tagName = name;
   if (name.includes(".")) {
-    let classes;
-    [tagName, ...classes] = name.split(".");
-    attribs.class = [attribs.class, ...classes].filter(Boolean).join(" ");
+    const classes = name.split(".");
+    tagName = classes[0];
+    classes[0] = attribs.class;
+    attribs.class = classes.filter(Boolean).join(" ");
   }
   tagName ||= "div";
 

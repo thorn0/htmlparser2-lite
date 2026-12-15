@@ -49,7 +49,7 @@ const bundle = (source) => {
       // mode (fine for this code, and needed to turn `const` into `var`) without
       // enabling `toplevel`
       ...(sourceType == "module" && { module: true }),
-      compress: { passes: 3 },
+      compress: { passes: 5, loops: false, reduce_funcs: false },
       // Also shortens the internal property names, which start with "_" (not
       // "__", like __proto__)
       mangle: { properties: { regex: /^_[a-zA-Z]/ } },

@@ -89,6 +89,11 @@ test("CSS classes shortcut", () => {
     '<span class="bar foo"></span>',
   );
   assert.equal(htmlparser.serialize(htmlparser.create("")), "<div></div>");
+  const attrs = { class: "one" };
+  const node = htmlparser.create("..two..three.", attrs);
+  assert.equal(node.name, "div");
+  assert.equal(node.attribs.class, "one two three");
+  assert.equal(attrs.class, "one");
 });
 
 test("misc #1", () => {
