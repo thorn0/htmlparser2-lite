@@ -792,6 +792,12 @@ describe("decodeEntities", () => {
       },
     };
     try {
+      const [a] = parse('<a title="&#65;&#x1F600;">&#X41;&#128512;</a>', {
+        decodeEntities: true,
+      });
+      assert.equal(a.attribs.title, "A😀");
+      assert.equal(a.children[0].data, "A😀");
+      assert.equal(calls, 0);
       const html = '<a href="?a=1&copy=2">&amp;&lt;&copy=2</a>';
       const expected = parse(html, {
         decodeEntities: (text, inAttribute) =>

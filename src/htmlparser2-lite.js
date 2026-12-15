@@ -69,6 +69,7 @@ const GT = 62;
 const EQ = 61;
 const isSpace = (c) => c == 32 || (c >= 9 && c <= 13 && c != 11);
 const isNameChar = (c) => c >= 0 && c != SLASH && c != GT && !isSpace(c);
+const isDigit = (c) => c >= 48 && c <= 57;
 // Setting bit 5 maps ASCII uppercase letters to lowercase.
 const isLetter = (c) => (c | 32) >= 97 && (c | 32) <= 122;
 
@@ -111,9 +112,9 @@ const escape = (str, chars, parent) => {
   return str;
 };
 
-// Only references terminated with ";" are decoded in XML. Scans directly to
-// avoid per-match regex callback overhead while staying linear in input length.
-const decodeXML = (text) => {
+// inAttribute is undefined in XML.
+const decodeReferences = (text, inAttribute) => {
+  const html = inAttribute != null;
   let out = "";
   let last = 0;
   let pos = 0;
@@ -123,26 +124,29 @@ const decodeXML = (text) => {
     let decoded;
     const c1 = text.charCodeAt(pos);
     if (c1 == 35) {
-      let i = pos + 1;
-      const hex = (text.charCodeAt(i) | 32) == 120;
-      if (hex) i++;
-      const start = i;
+      const hex = (text.charCodeAt(++pos) | 32) == 120;
+      if (hex) pos++;
+      const start = pos;
       let codePoint = 0;
       let c;
       // At the end charCodeAt returns NaN, which isn't a digit.
       while (true) {
-        c = text.charCodeAt(i);
+        c = text.charCodeAt(pos);
         let digit;
-        if (c >= 48 && c <= 57) digit = c - 48;
+        if (isDigit(c)) digit = c - 48;
         else if (hex && (c | 32) >= 97 && (c | 32) <= 102)
           digit = (c | 32) - 87;
         else break;
         if (codePoint <= 0x10ffff)
           codePoint = codePoint * (hex ? 16 : 10) + digit;
-        i++;
+        pos++;
       }
-      pos = i;
-      if (c == 59 && i > start) {
+      // HTML remaps some C1 controls.
+      if (
+        c == 59 &&
+        pos > start &&
+        (!html || codePoint < 128 || codePoint > 159)
+      ) {
         pos++;
         // `>> 11 == 27`: surrogates (0xd800 to 0xdfff)
         decoded =
@@ -165,46 +169,55 @@ const decodeXML = (text) => {
       decoded = '"';
       pos += 5;
     }
-    if (decoded) {
-      out += text.slice(last, amp) + decoded;
-      last = pos;
+    if (!decoded) {
+      if (!html) continue;
+      // Only &[#\w]+;?=? may reach innerHTML.
+      pos = amp + 1;
+      let c;
+      while (
+        isLetter((c = text.charCodeAt(pos))) ||
+        isDigit(c) ||
+        c == 35 ||
+        c == 95
+      ) pos++;
+      if (pos == amp + 1) continue;
+      if (c == 59) pos++;
+      if (text[pos] == "=") pos++;
+      decoded = decodeBrowser(text.slice(amp, pos), inAttribute);
     }
+    if (amp > last) out += text.slice(last, amp);
+    out += decoded;
+    last = pos;
   }
   return last ? out + text.slice(last) : text;
 };
 
-// An element in an inert document (nothing is loaded or run in it) and a
-// bounded cache shared across parses. Keys start with "true" or "false", so a
-// plain object is safe. It's used only synchronously, so it can be shared.
+// Inert element and bounded caches for text and attributes. Keys start with "&".
 let element;
 let browserCache;
 let browserCacheSize = 4096;
 
-// Decodes HTML character references with the browser's own parser, so that
-// its table of named references doesn't need to be bundled. Each reference is
-// decoded separately, in text or in an attribute (where they're decoded
-// differently depending on the next character, hence the optional "="). The
-// references contain only [&#\w;=] characters, so no markup can get in.
-const decodeBrowser = (text, inAttribute) =>
-  text.replace(/&[#\w]+;?=?/g, (reference) => {
-    if (browserCacheSize >= 4096) {
-      browserCache = {};
-      browserCacheSize = 0;
-    }
-    return (browserCache[inAttribute + reference] ??=
-      (browserCacheSize++,
-      (element.innerHTML = inAttribute
-        ? `<a title="${reference}">`
-        : reference),
-      inAttribute ? element.firstChild.title : element.textContent));
-  });
+const decodeBrowser = (reference, inAttribute) => {
+  if (browserCacheSize >= 4096) {
+    browserCache = [{}, {}];
+    browserCacheSize = 0;
+  }
+  return (browserCache[+inAttribute][reference] ??=
+    (browserCacheSize++,
+    (element.innerHTML = inAttribute
+      ? `<a title="${reference}">`
+      : reference),
+    inAttribute ? element.firstChild.title : element.textContent));
+};
+
+const decodeXML = (text) => decodeReferences(text);
 
 const createBrowserDecoder = () => {
   if (!globalThis.document) {
     throw Error("decodeEntities: true needs a DOM, pass a function");
   }
   element ??= document.implementation.createHTMLDocument().createElement("div");
-  return decodeBrowser;
+  return decodeReferences;
 };
 
 // For the first few levels, a bounded search costs less than maintaining

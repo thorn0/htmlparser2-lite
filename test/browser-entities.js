@@ -1,0 +1,41 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { decodeHTML, decodeHTMLAttribute } = require("entities");
+const { parse } = require("../dist/htmlparser2-lite");
+require("./fake-dom.cjs");
+
+function check(input) {
+  const [a] = parse(`<a title="${input}">${input}</a>`, {
+    decodeEntities: true,
+  });
+  assert.equal(a.attribs.title, decodeHTMLAttribute(input));
+  assert.equal(a.children[0].data, decodeHTML(input));
+}
+
+test("HTML numeric references and character remapping in both contexts", () => {
+  const points = [
+    ...Array.from({ length: 161 }, (_, i) => i),
+    0xd7ff,
+    0xd800,
+    0xdfff,
+    0xe000,
+    0xffff,
+    0x1f600,
+    0x10ffff,
+    0x110000,
+  ];
+  check(
+    points
+      .map((n) => `&#${n};&#x${n.toString(16)};&#X0${n.toString(16)};`)
+      .join(""),
+  );
+  const [text] = parse("&#128;&#x9f;", { xmlMode: true, decodeEntities: true });
+  assert.equal(text.data, "\u0080\u009f");
+});
+
+test("numeric and named references share a single decoding pass", () => {
+  check("a&#38;amp;&amp;#65;&#x26;#x41;&#x22;=&#60;tag&#62;&copy=2&copy;");
+  check("&#65x&#65=&#x41u&#x41=&#65&amp;&#65;&#x1f600;&copyA&copy=1");
+  check("&unknown;&#;&#x;&#Xg;&#x+1;&#-1;&#0x41;&#1e2;&&#x41; & &#");
+  check("&#" + "9".repeat(10000) + ";&#x" + "0".repeat(10000) + "41;");
+});

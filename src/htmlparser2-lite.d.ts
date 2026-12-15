@@ -264,8 +264,7 @@ export interface ParserOptions {
    *
    * `true` in XML mode: the XML entities and numeric references.
    *
-   * `true` in HTML mode: all of HTML's, decoded by the browser's own parser,
-   * so they come out exactly as the browser decodes them in the same markup.
+   * `true` in HTML mode decodes HTML references with a browser fallback.
    * Throws where there's no DOM, e.g. in Node or workers.
    *
    * A function: decodes the given text, e.g. with the `entities` package:

@@ -41,7 +41,6 @@ export function* measure(run, builds, pattern, allocations) {
     if (values.at(-1) !== values[0])
       throw Error(`${name} returned different results`);
 
-    // Warm both versions equally, then size a batch for about 15 ms.
     let n = 1;
     const start = performance.now();
     do {
@@ -53,7 +52,10 @@ export function* measure(run, builds, pattern, allocations) {
     const timings = cycles[0].map((i) => time(fns[i], n));
     const slowest = Math.max(...timings);
     if (!slowest) throw Error("Insufficient timer resolution for " + name);
-    n = Math.max(1, Math.round((15 * n) / slowest));
+    // Target ≥1 ms on the faster side and 15–100 ms on the slower side.
+    const fastest = Math.min(...timings);
+    const target = Math.min(100, Math.max(15, slowest / fastest));
+    n = Math.max(1, Math.round((target * n) / slowest));
 
     // The warmup and calibration always use elapsed time. Keep profiling
     // completely outside timed runs.

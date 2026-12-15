@@ -7,15 +7,19 @@ const { baseline, filter, builds, pages } = JSON.parse(
 const status = document.getElementById("status");
 const output = document.getElementById("results");
 
-// Each document has 1,024 unique references used once in each context.
-// Three disjoint documents rotate through more than the 4,096 cache entries.
-const documents = Array.from({ length: 3 }, (_, i) => {
-  const refs = Array.from(
-    { length: 1024 },
-    (_, j) => `&#x${(0x4e00 + i * 1024 + j).toString(16)};`,
-  ).join("");
-  return `<p title="${refs}">${refs}</p>`;
-});
+const paragraph = (refs) => `<p title="${refs}">${refs}</p>`;
+const numeric = (format) =>
+  Array.from({ length: 3 }, (_, i) =>
+    paragraph(
+      Array.from({ length: 1024 }, (_, j) =>
+        format(0x4e00 + i * 1024 + j),
+      ).join(""),
+    ),
+  );
+const hex = numeric((n) => `&#x${n.toString(16)};`);
+const decimal = numeric((n) => `&#${n};`);
+const named = paragraph("&nbsp;&copy;&euro;&raquo;".repeat(256));
+const mixed = paragraph("&amp;&#65;&#x1f600;&copy;".repeat(256));
 
 function browserCases(lib) {
   const workloads = cases(lib);
@@ -24,13 +28,21 @@ function browserCases(lib) {
     const [p] = lib.parse(html, options);
     return p.attribs.title.length + p.children[0].data.length;
   };
-  if (decode(documents[0]) !== 2048) throw Error("HTML entity decoding failed");
-  let next = 0;
-  workloads["browser/entities-cold"] = () =>
-    decode(documents[next++ % documents.length]);
-  workloads["browser/entities-warm"] = () => decode(documents[0]);
+  if (decode(hex[0]) !== 2048) throw Error("HTML entity decoding failed");
+  const rotate = (inputs) => {
+    let next = 0;
+    return () => decode(inputs[next++ % inputs.length]);
+  };
+  workloads["browser/entities-cold"] = rotate(hex);
+  workloads["browser/entities-warm"] = () => decode(hex[0]);
+  workloads["browser/decimal-cold"] = rotate(decimal);
+  workloads["browser/decimal-warm"] = () => decode(decimal[0]);
+  workloads["browser/named"] = () => decode(named);
+  workloads["browser/mixed"] = () => decode(mixed);
   for (const [i, { html }] of pages.entries()) {
     workloads[`browser/file-${i + 1}`] = () => lib.parse(html).length;
+    workloads[`browser/file-${i + 1}-decoded`] = () =>
+      lib.parse(html, options).length;
   }
   return workloads;
 }

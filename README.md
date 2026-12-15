@@ -94,7 +94,7 @@ See the [type definitions](https://github.com/thorn0/htmlparser2-lite/blob/maste
 
 By default, character references like `&amp;` stay as they are. With the `decodeEntities` option, they're decoded in text and attribute values (not in comments, CDATA, and in HTML, not in the elements whose text is raw, like `<script>` and `<style>`):
 
-- In browsers, `decodeEntities: true` uses the browser's own parser, so no table of HTML's more than 2000 named references needs to be bundled. They come out exactly as the browser decodes them in the same markup, quirks included (e.g. Chromium turns `&#x;` into `�`).
+- In HTML mode, `decodeEntities: true` requires a DOM. It decodes most numeric references and the five XML entities directly and uses the browser for the rest.
 - In XML mode, `decodeEntities: true` decodes the XML entities and numeric references, which works everywhere.
 - Where there's no DOM (Node, workers), pass a function, e.g. using the [`entities`](https://github.com/fb55/entities) package:
 
@@ -226,7 +226,7 @@ Use `--allocations` to estimate V8 heap bytes allocated per operation. The runne
 
 #### Browser runs
 
-`yarn bench:browser` writes an offline page to `tmp/bench.html`. Open the printed URL in a browser and keep the tab in the foreground until it finishes. Each format runs four times with fresh copies of the bundles in the same tab. The page uses the same workloads and timing method as the Node runner, plus two cases for the browser's HTML entity decoder. The warm case reuses the same references in text and attributes. The cold case cycles through more distinct references than fit in the cache.
+`yarn bench:browser` writes an offline page to `tmp/bench.html`. Open the printed URL in a browser and keep the tab in the foreground until it finishes. Each format runs four times with fresh copies of the bundles in the same tab. HTML entity benchmarks cover decimal, hexadecimal, named and mixed references in text and attributes. Warm cases repeat one input. Cold cases rotate through three disjoint sets of numeric references.
 
 Use `--filter` to select workloads or repeat `--html` to include local UTF-8 pages. Their contents are embedded as strings in the generated file and passed to `parse`. For example, to measure only browser entity decoding and a saved page, run `yarn bench:browser --baseline v2.3.0 --filter "browser/" --html page.html`.
 
