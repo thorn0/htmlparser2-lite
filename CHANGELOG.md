@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.6
+
+- Fixed cases where regular expressions kept the last document in memory after parsing or serialization.
+- Faster parsing of large inline scripts with many `<` comparisons.
+- Faster serialization of short text and attribute values with `decodeEntities` enabled.
+- `normalizeWhitespace` can be slightly slower on documents with many short text nodes.
+- Added browser benchmarks for edits with entity decoding and memory benchmarks for large document edits.
+- Both bundles are about 5.61 KB gzipped, up from 5.37 KB.
+
 ## 2.3.5
 
 - Faster parsing of adjacent tags and scanning of tag and attribute names.
