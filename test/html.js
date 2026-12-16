@@ -328,6 +328,17 @@ describe("text-only elements", () => {
     ]);
   });
 
+  test("a slash in script text can precede the first closing tag", () => {
+    const body = 'if (x < y) open("/a/b")';
+    assert.deepEqual(tree(parse(`<script>${body}</ScRiPt >tail`)), [
+      ["script", "script", [["text", body]]],
+      ["text", "tail"],
+    ]);
+    assert.deepEqual(tree(parse(`<script>${body}`)), [
+      ["script", "script", [["text", body]]],
+    ]);
+  });
+
   test("the end tag name ends with whitespace, / or >", () => {
     assert.deepEqual(tree(parse("<script>a</scripts>b</script/><i>")), [
       ["script", "script", [["text", "a</scripts>b"]]],
@@ -444,6 +455,16 @@ describe("comments, CDATA, directives", () => {
     ]);
   });
 
+  test("only HTML drops a partial comment end at EOF", () => {
+    for (const tail of ["-", "--", "--!"]) {
+      const input = `<!--text${tail}`;
+      assert.equal(parse(input)[0].data, "text");
+      assert.equal(parse(input, { xmlMode: true })[0].data, "text" + tail);
+    }
+    assert.equal(parse("<!--text-!")[0].data, "text-!");
+    assert.equal(parse("<!--text---!")[0].data, "text-");
+  });
+
   test("<!--> and <!---> are empty comments in HTML", () => {
     assert.deepEqual(tree(parse("<!-->a<!--->b-->")), [
       ["comment", ""],
@@ -529,6 +550,17 @@ describe("comments, CDATA, directives", () => {
       ["!doctype", "!doctypehtml"],
     ]);
     assert.equal(roundTrip("<!DOCTYPE html>"), "<!DOCTYPE html>");
+    assert.deepEqual(
+      directives('<!DocType html PUBLIC "example">', { lowerCaseTags: false }),
+      [["!DocType", '!DocType html PUBLIC "example"']],
+    );
+    assert.deepEqual(
+      directives("<?pi/path?><!Name\u2003value>", { xmlMode: true }),
+      [
+        ["?pi", "?pi/path?"],
+        ["!Name", "!Name\u2003value"],
+      ],
+    );
     assert.deepEqual(
       directives('<?xml version="1.0"?><!DOCTYPE x><?a >?>', { xmlMode: true }),
       [
@@ -869,6 +901,15 @@ describe("decodeEntities", () => {
       ["tag", "xmp", [["text", "&xm"]]],
       ["text", "&U"],
     ]);
+  });
+
+  test("later references are decoded after plain text and CDATA", () => {
+    const [, , p] = parse(
+      'plain<![CDATA[text]]><p a="a&amp;b">c&amp;d</p>',
+      xml,
+    );
+    assert.equal(p.attribs.a, "a&b");
+    assert.equal(p.children[0].data, "c&d");
   });
 
   test("serialize encodes & for decoded DOMs", () => {
@@ -1373,7 +1414,7 @@ describe("Parser", () => {
   test("reentrancy in the middle of a tag and of raw text", () => {
     // Parses markup like the one being parsed, in the middle of it
     const parseMore = (text) => {
-      parse(`<x a=1 b='2'><script>a</script></x>`);
+      parse(`<x a=1 b='2'><script>nested</SCRIPT ></x>`);
       parse(`<x a="1" c>`, { xmlMode: true });
       return text;
     };
@@ -1383,15 +1424,22 @@ describe("Parser", () => {
     assert.deepEqual(dom[0].attribs, { x: "&1", y: "&2", z: "3" });
     assert.equal(serialize(dom), roundTrip(html));
     const texts = [];
+    const input = "a<b c=1>b<script>c</d></script>e</b>";
+    let scriptEnd;
     const parser = new Parser({
       ontext(text) {
         texts.push(parseMore(text));
         // Also with the same parser
         if (text == "b") parser.end("<i>x</i>");
       },
+      onclosetag(name) {
+        if (name == "script")
+          scriptEnd = input.slice(parser.startIndex, parser.endIndex + 1);
+      },
     });
-    parser.end("a<b c=1>b<script>c</d></script>e</b>");
+    parser.end(input);
     assert.deepEqual(texts, ["a", "b", "x", "c</d>", "e"]);
+    assert.equal(scriptEnd, "</script>");
   });
 
   test("each end call parses its input separately", () => {

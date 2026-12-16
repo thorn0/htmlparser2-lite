@@ -34,6 +34,7 @@ for (const name of words(
 )) {
   TEXT_ONLY.set(name, {
     _raw: name != "title" && name != "textarea",
+    _close: `</${name}>`,
     _end:
       name == "plaintext" ? null : new RegExp(`</${name}[\t\n\f\r />]`, "gi"),
   });
@@ -82,6 +83,15 @@ const isLetter = (c) => (c | 32) >= 97 && (c | 32) <= 122;
 // Parses share the regular expressions. Set lastIndex immediately before
 // use and read it before any callback, which can start another parse.
 const COMMENT_END = /--!?>/g;
+const EMPTY_INPUT = /^$/;
+const releaseRegExpInput = () => EMPTY_INPUT.test("");
+
+const trimComment = (data) => {
+  if (data.endsWith("--!")) return data.slice(0, -3);
+  if (data.endsWith("--")) return data.slice(0, -2);
+  if (data.endsWith("-")) return data.slice(0, -1);
+  return data;
+};
 
 const tagType = (name) =>
   name == "script" || name == "style" ? name : "tag";
@@ -93,13 +103,31 @@ const { isArray } = Array;
 const lowerCase = (str, enabled) => (enabled ? str.toLowerCase() : str);
 
 // In XML the directive name ends at whitespace or a slash
-const xmlDirectiveName = (value) => value.split(/[\s/]/, 1)[0];
+const xmlDirectiveName = (value) => {
+  let i = 0;
+  while (i < value.length && value[i] != "/" && value[i].trim()) i++;
+  return value.slice(0, i);
+};
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 
+const needsEscape = (str, extra) => {
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c == 38 || c == LT || c == extra) return true;
+  }
+  return false;
+};
+
 const escape = (str, chars, parent) => {
-  if (chars.length == 1 && !str.includes(chars)) return str;
-  for (const char of chars) {
+  if (
+    chars.length == 1
+      ? !str.includes(chars)
+      : str.length <= 12 && !needsEscape(str, chars.charCodeAt(2))
+  )
+    return str;
+  for (let i = 0; i < chars.length; i++) {
+    const char = chars[i];
     let start = 0;
     let out = "";
     let end;
@@ -312,13 +340,19 @@ const run = (parser, handler, options, input) => {
     }
   };
 
+  let hasReferences;
   // The text of the input from `start` to `end`, `raw` if it isn't decoded
   const text = (start, end, raw) => {
     if (end > start) {
       setPosition(start, end - 1);
       const data = input.slice(start, end);
       handler.ontext?.(
-        !raw && decode && data.includes("&") ? decode(data, false) : data,
+        !raw &&
+          decode &&
+          (hasReferences ??= input.includes("&", start)) &&
+          data.includes("&")
+          ? decode(data, false)
+          : data,
       );
     }
   };
@@ -407,6 +441,7 @@ const run = (parser, handler, options, input) => {
             COMMENT_END.lastIndex = close;
             close = COMMENT_END.exec(input)?.index ?? -1;
             width = COMMENT_END.lastIndex - close;
+            if (close >= 0) releaseRegExpInput();
           }
         }
       } else {
@@ -427,9 +462,7 @@ const run = (parser, handler, options, input) => {
       setPosition(start, index - 1);
       if (comment) {
         // Drop a partial "--!>" at the end of the input in HTML.
-        handler.oncomment?.(
-          closed || xmlMode ? data : data.replace(/-(-!?)?$/, ""),
-        );
+        handler.oncomment?.(closed || xmlMode ? data : trimComment(data));
       } else if (cdata) {
         if (xmlMode || (closed && recognizeCDATA)) {
           if (closed || data) {
@@ -450,7 +483,10 @@ const run = (parser, handler, options, input) => {
       } else if (closing) {
         // "</>" is ignored
         if (data) handler.oncomment?.(data);
-      } else if (!xmlMode && (other == "?" || !/^doctype/i.test(data))) {
+      } else if (
+        !xmlMode &&
+        (other == "?" || data.slice(0, 7).toLowerCase() != "doctype")
+      ) {
         handler.oncomment?.(other == "?" ? "?" + data : data);
       } else if (closed) {
         // Keep the final "?" of XML processing instructions for serialization.
@@ -570,13 +606,18 @@ const run = (parser, handler, options, input) => {
       const endTagRegExp = textOnly._end;
       if (endTagRegExp) {
         // Skip text before the first possible end tag, e.g. inline CSS.
-        const lt = input.indexOf("<", index);
-        if (lt >= 0) {
+        const firstLt = input.indexOf("<", index);
+        const lt = firstLt < 0 ? -1 : input.indexOf("/", firstLt + 1) - 1;
+        if (lt >= 0 && input.startsWith(textOnly._close, lt)) {
+          textEnd = lt;
+          close = lt + name.length + 2;
+        } else if (lt >= 0) {
           endTagRegExp.lastIndex = lt;
           if (endTagRegExp.test(input)) {
             // The match is "</", the name and one delimiter (space, / or >).
             // Save both positions before ontext can start another parse.
             const delimiter = endTagRegExp.lastIndex - 1;
+            releaseRegExpInput();
             textEnd = delimiter - name.length - 2;
             close = input.indexOf(">", delimiter);
           }
@@ -674,6 +715,7 @@ function ontext(data) {
   // last text node ends with a space is remembered.
   if (builder._normalizeWhitespace) {
     data = data.replace(/\s+/g, " ");
+    if (data.includes(" ")) releaseRegExpInput();
     if (append && builder._endsWithSpace && data[0] == " ")
       data = data.slice(1);
     if (data || !append) builder._endsWithSpace = data.at(-1) == " ";
@@ -840,8 +882,12 @@ const serialize = (dom, options = {}) => {
       // Escape ">" where it would end the comment early, as in the data of
       // "<![CDATA[-->" (a comment in HTML), where "<!-->" and "<!--->" also
       // do in HTML
-      const commentEnd = mode & XML_MODE ? /(--!?)>/g : /(^-?|--!?)>/g;
-      output += `<!--${node.data.replace(commentEnd, "$1&gt;")}-->`;
+      let data = node.data;
+      if (!(mode & XML_MODE) && (data[0] == ">" || data.startsWith("->")))
+        data = data.replace(">", "&gt;");
+      if (data.includes("--"))
+        data = data.replaceAll("-->", "--&gt;").replaceAll("--!>", "--!&gt;");
+      output += `<!--${data}-->`;
     } else if (type == "cdata") {
       output += `<![CDATA[${node.children[0].data}]]>`;
     } else {

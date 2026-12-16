@@ -72,6 +72,17 @@ test("repeated escapes in text and attributes", () => {
   );
 });
 
+test("decoded text and attributes escape different trailing characters", () => {
+  for (const length of [0, 11, 12, 64]) {
+    const prefix = "x".repeat(length);
+    const node = htmlparser.create("p", { title: prefix + '"' }, prefix + ">");
+    assert.equal(
+      serialize(node, { decodeEntities: true }),
+      `<p title="${prefix}&quot;">${prefix}&gt;</p>`,
+    );
+  }
+});
+
 test("recognizeSelfClosing", () => {
   assert.equal(
     roundTrip("<x1/><x2/>", { recognizeSelfClosing: true }),
