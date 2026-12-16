@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.7
+
+- Faster parsing with `normalizeWhitespace` when tags are separated by a space or a line break.
+- Added benchmarks for whitespace normalization and document edits with varied and unique attribute values.
+- Both bundles are about 5.63 KB gzipped, up from 5.61 KB.
+
 ## 2.3.6
 
 - Fixed cases where regular expressions kept the last document in memory after parsing or serialization.
