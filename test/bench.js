@@ -98,6 +98,33 @@ test("DOM workloads cover single and multiple roots and indexed nodes", () => {
   assert.equal(workloads["parse/indexed"](), page.length - 1);
 });
 
+test("whitespace workloads normalize short nodes and long text", () => {
+  const workloads = cases(require("../dist/htmlparser2-lite.js"));
+  assert.equal(workloads["parse/normalized-lines"](), " ");
+  assert.equal(workloads["parse/normalized"](), " a b ");
+  assert.equal(workloads["parse/normalized-unicode-short"](), "Τι x y");
+  assert.equal(workloads["parse/normalized-unicode"](), "Τι νέο εδώ");
+  assert.equal(
+    workloads["parse/normalized-text"](),
+    "A paragraph without markup. ".repeat(3000),
+  );
+});
+
+test("the unique edit workload leaves no repeated attribute values", () => {
+  require("./fake-dom.cjs");
+  const { parse, findAll } = require("../dist/htmlparser2-lite.js");
+  const { documentText, editLinks } = require("../bench/memory.js");
+  const markup = documentText("edit-unique", 0, 50);
+  assert.equal(markup, documentText("edit-varied", 0, 50));
+  const dom = parse(markup, { decodeEntities: true });
+  const links = findAll("a", dom);
+  editLinks(links, "edit-unique");
+  const nodes = [...findAll("item", dom), ...links];
+  const values = nodes.flatMap((node) => Object.values(node.attribs));
+  assert.equal(values.length, 200);
+  assert.equal(new Set(values).size, values.length);
+});
+
 test("attribute workloads vary only the names", () => {
   const workloads = cases(require("../dist/htmlparser2-lite.js"));
   assert.equal(workloads["parse/repeated-attrs"](), 1000);

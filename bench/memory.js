@@ -10,6 +10,8 @@ const modes = {
   html,
   distinct: html,
   "edit-html": html,
+  "edit-varied": html,
+  "edit-unique": html,
   "edit-xml": xml,
   "edit-script": html,
   "edit-comment": html,
@@ -26,7 +28,9 @@ function collect() {
 
 function documentText(mode, pass, count) {
   const items = [];
-  if (mode === "edit-html") items.push("<!doctype html><title>News</title>");
+  const varied = mode === "edit-varied" || mode === "edit-unique";
+  if (mode === "edit-html" || varied)
+    items.push("<!doctype html><title>News</title>");
   if (mode === "edit-xml") items.push('<?xml version="1.0"?>');
   if (mode === "edit-script") items.push("<script>if (a<b) f()</SCRIPT >");
   if (mode === "edit-comment") items.push("<!-- one -- two -->");
@@ -35,8 +39,10 @@ function documentText(mode, pass, count) {
   for (let i = 0; i < count; i++) {
     const refs =
       mode === "distinct" ? `&ref${pass}z${i};` : "&amp; &#8212; &copy;";
+    const title = varied ? `title ${i} ${refs}` : `title ${refs}`;
+    const href = varied ? `/x${i}` : "/x";
     items.push(
-      `<item id="${i}" title="title ${refs}"><a href="/x">Text ${refs} here.</a></item>`,
+      `<item id="${i}" title="${title}"><a href="${href}">Text ${refs} here.</a></item>`,
     );
   }
   items.push("</root>");
@@ -61,17 +67,25 @@ function measure(run, mode, pass) {
   return { peak: peak - start, live };
 }
 
+function editLinks(links, mode) {
+  const unique = mode === "edit-unique";
+  for (let i = 0; i < links.length; i++)
+    links[i].attribs.rel = unique ? `related-${i}` : "noreferrer";
+}
+
 function profile(mode) {
   require("../test/fake-dom.cjs");
   const { parse, findAll, serialize } = require("../dist/htmlparser2-lite.js");
   const options = modes[mode];
   const edit = mode.startsWith("edit-");
+  const expected =
+    mode === "edit-unique" ? 'rel="related-0"' : 'rel="noreferrer"';
   const run = (input) => {
     const dom = parse(input, options);
     if (edit) {
-      for (const link of findAll("a", dom)) link.attribs.rel = "noreferrer";
+      editLinks(findAll("a", dom), mode);
       const output = serialize(dom, options);
-      if (!output.includes('rel="noreferrer"')) throw Error("Missing edit");
+      if (!output.includes(expected)) throw Error("Missing edit");
       if (
         mode === "edit-escape" &&
         !output.startsWith("<!--[CDATA[one --!&gt; two]]-->")
@@ -96,7 +110,9 @@ function profile(mode) {
   );
 }
 
-if (process.argv[2]) {
+if (require.main !== module) {
+  module.exports = { documentText, editLinks };
+} else if (process.argv[2]) {
   profile(process.argv[2]);
 } else {
   console.log("MiB                 peak        live    retained");

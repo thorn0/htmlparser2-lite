@@ -14,6 +14,12 @@ const inputs = (unique) =>
 const repeatedAttrs = inputs(false);
 const uniqueAttrs = inputs(true);
 const text = "A paragraph without markup. ".repeat(3000);
+const lineBreaks = "<br>\n<br>\r\n".repeat(500);
+const shortWhitespace = "<p> a  b\n</p>".repeat(1000);
+const shortUnicodeWhitespace = "<p>Τι  x\u3000 y</p>".repeat(1000);
+const unicodeWhitespace = "<p>Τι  νέο\u3000  εδώ</p>".repeat(1000);
+const longWhitespace = "A paragraph\twithout markup. \n".repeat(3000);
+const normalize = { normalizeWhitespace: true };
 const mixed =
   "<section><p>One<div>Two<br><img src=x></div><ul><li>one<li>two</ul></p></br><svg><path/></svg></section>".repeat(
     500,
@@ -214,6 +220,14 @@ export const cases = ({
     "parse/roots": () => parse("<br><p>x</p>tail").length,
     "parse/snippet": () => parse(snippet).length,
     "parse/text": () => parse(text)[0].data.length,
+    "parse/normalized-lines": () => parse(lineBreaks, normalize).at(-1).data,
+    "parse/normalized": () =>
+      parse(shortWhitespace, normalize).at(-1).children[0].data,
+    "parse/normalized-unicode-short": () =>
+      parse(shortUnicodeWhitespace, normalize).at(-1).children[0].data,
+    "parse/normalized-unicode": () =>
+      parse(unicodeWhitespace, normalize).at(-1).children[0].data,
+    "parse/normalized-text": () => parse(longWhitespace, normalize)[0].data,
     "parse/page": () => parse(page).length,
     "parse/repeated-attrs": () => parse(repeatedAttrs).length,
     "parse/unique-attrs": () => parse(uniqueAttrs).length,
