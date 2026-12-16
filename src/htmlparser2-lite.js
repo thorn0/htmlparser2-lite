@@ -714,8 +714,11 @@ function ontext(data) {
   // read, so that appending many pieces takes linear time. Whether the
   // last text node ends with a space is remembered.
   if (builder._normalizeWhitespace) {
-    data = data.replace(/\s+/g, " ");
-    if (data.includes(" ")) releaseRegExpInput();
+    if (data.length <= 2 && data && !data.trim()) data = " ";
+    else {
+      data = data.replace(/\s+/g, " ");
+      if (data.includes(" ")) releaseRegExpInput();
+    }
     if (append && builder._endsWithSpace && data[0] == " ")
       data = data.slice(1);
     if (data || !append) builder._endsWithSpace = data.at(-1) == " ";

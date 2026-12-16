@@ -992,6 +992,25 @@ describe("options", () => {
     );
   });
 
+  test("normalizeWhitespace handles single characters, pairs and longer text", () => {
+    const spaces =
+      " \t\n\v\f\r\u00a0\u1680\u2007\u2028\u2029\u202f\u205f\u3000\ufeff";
+    for (const char of spaces + "\u0085\u200b\u0000α😀") {
+      for (const input of [char, "\r" + char, char + "x", "a " + char + " b"]) {
+        const [node] = parse(input, { normalizeWhitespace: true });
+        assert.equal(node.data, input.replace(/\s+/g, " "));
+      }
+    }
+  });
+
+  test("normalizeWhitespace preserves empty text from a custom decoder", () => {
+    const [node] = parse("&empty;", {
+      normalizeWhitespace: true,
+      decodeEntities: () => "",
+    });
+    assert.equal(node.data, "");
+  });
+
   test("removeComments", () => {
     const options = { removeComments: true };
     // Also the markup parsed as comments in HTML
