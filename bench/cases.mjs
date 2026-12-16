@@ -99,6 +99,7 @@ export function fileCases(lib, pages, browser = false) {
   for (const [i, { markup, kind }] of pages.entries()) {
     const name = `file-${i + 1}`;
     const options = kind === "html" ? html : rawXml;
+    const edit = operations[kind];
     const parse = () => lib.parse(markup, options);
     workloads[`${browser ? "browser" : "parse"}/${name}`] = () =>
       parse().length;
@@ -106,11 +107,17 @@ export function fileCases(lib, pages, browser = false) {
       const decoded = { ...options, decodeEntities: true };
       workloads[`browser/${name}-decoded`] = () =>
         lib.parse(markup, decoded).length;
+      if (edit)
+        workloads[`transform/${name}-decoded`] = transform(
+          lib,
+          markup,
+          decoded,
+          edit,
+        );
     }
     let original;
     workloads[`serialize/${name}`] = () =>
       lib.serialize((original ??= parse()), options);
-    const edit = operations[kind];
     if (edit)
       workloads[`transform/${name}`] = transform(lib, markup, options, edit);
   }

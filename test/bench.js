@@ -160,6 +160,32 @@ test("local documents support separate parsing, serialization and complete edits
   assert.equal(browser["transform/file-3"](), work["transform/file-3"]());
 });
 
+test("decoded browser edits re-escape text and attributes", () => {
+  require("./fake-dom.cjs");
+  const lib = require("../dist/htmlparser2-lite.js");
+  const pages = [
+    { kind: "html", markup: '<a href="?a&#38;b">&copy; &#62;</a>' },
+    { kind: "rss", markup: `<rss>&#65;&#38;${"<item/>".repeat(21)}</rss>` },
+    { kind: "svg", markup: '<svg><path id="&#65;&#34;"/></svg>' },
+    { kind: "xml", markup: "<Example/>" },
+  ];
+  const browser = fileCases(lib, pages, true);
+  assert.equal(
+    browser["transform/file-1-decoded"](),
+    '<a href="?a&amp;b" rel="noreferrer">© &gt;</a>',
+  );
+  assert.equal(
+    browser["transform/file-2-decoded"](),
+    `<rss>A&amp;${"<item/>".repeat(20)}</rss>`,
+  );
+  assert.equal(
+    browser["transform/file-3-decoded"](),
+    '<svg><path id="A&quot;" stroke="currentColor"/></svg>',
+  );
+  assert.equal(browser["transform/file-4-decoded"], undefined);
+  assert.equal(fileCases(lib, pages)["transform/file-1-decoded"], undefined);
+});
+
 test("serialization includes a single element and distinct tag names", () => {
   const workloads = cases(require("../dist/htmlparser2-lite.js"));
   assert.equal(workloads["serialize/single"](), '<a href="/">Hello</a>');

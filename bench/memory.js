@@ -2,11 +2,19 @@ const { execFileSync } = require("node:child_process");
 const { GCProfiler, getHeapStatistics } = require("node:v8");
 
 const rows = 25000;
+const html = { decodeEntities: true };
+const xml = { xmlMode: true, decodeEntities: true };
 const modes = {
   raw: {},
-  xml: { xmlMode: true, decodeEntities: true },
-  html: { decodeEntities: true },
-  distinct: { decodeEntities: true },
+  xml,
+  html,
+  distinct: html,
+  "edit-html": html,
+  "edit-xml": xml,
+  "edit-script": html,
+  "edit-comment": html,
+  "edit-escape": html,
+  "edit-space": { normalizeWhitespace: true },
 };
 
 const heap = () => getHeapStatistics().used_heap_size;
@@ -17,7 +25,13 @@ function collect() {
 }
 
 function documentText(mode, pass, count) {
-  const items = ["<root>"];
+  const items = [];
+  if (mode === "edit-html") items.push("<!doctype html><title>News</title>");
+  if (mode === "edit-xml") items.push('<?xml version="1.0"?>');
+  if (mode === "edit-script") items.push("<script>if (a<b) f()</SCRIPT >");
+  if (mode === "edit-comment") items.push("<!-- one -- two -->");
+  if (mode === "edit-escape") items.push("<![CDATA[one --!> two]]>");
+  items.push("<root>");
   for (let i = 0; i < count; i++) {
     const refs =
       mode === "distinct" ? `&ref${pass}z${i};` : "&amp; &#8212; &copy;";
@@ -29,17 +43,17 @@ function documentText(mode, pass, count) {
   return items.join("");
 }
 
-function measure(parse, mode, pass) {
+function measure(run, mode, pass) {
   let input = documentText(mode, pass, rows);
   const profiler = new GCProfiler();
   const start = collect();
   profiler.start();
-  const dom = parse(input, modes[mode]);
+  const dom = run(input);
   const end = heap();
   const { statistics } = profiler.stop();
   input = null;
   const live = collect();
-  if (dom[0].children.length !== rows) throw Error("Incomplete DOM");
+  if (dom.at(-1).children.length !== rows) throw Error("Incomplete DOM");
   const peak = Math.max(
     end,
     ...statistics.map(({ beforeGC }) => beforeGC.heapStatistics.usedHeapSize),
@@ -49,13 +63,29 @@ function measure(parse, mode, pass) {
 
 function profile(mode) {
   require("../test/fake-dom.cjs");
-  const { parse } = require("../dist/htmlparser2-lite.js");
-  for (let i = 0; i < 20; i++) parse(documentText(mode, i, 100), modes[mode]);
+  const { parse, findAll, serialize } = require("../dist/htmlparser2-lite.js");
+  const options = modes[mode];
+  const edit = mode.startsWith("edit-");
+  const run = (input) => {
+    const dom = parse(input, options);
+    if (edit) {
+      for (const link of findAll("a", dom)) link.attribs.rel = "noreferrer";
+      const output = serialize(dom, options);
+      if (!output.includes('rel="noreferrer"')) throw Error("Missing edit");
+      if (
+        mode === "edit-escape" &&
+        !output.startsWith("<!--[CDATA[one --!&gt; two]]-->")
+      )
+        throw Error("Missing comment escape");
+    }
+    return dom;
+  };
+  for (let i = 0; i < 20; i++) run(documentText(mode, i, 100));
   const baseline = collect();
   let peak = 0;
   let live = 0;
   for (let i = 0; i < 10; i++) {
-    const sample = measure(parse, mode, i);
+    const sample = measure(run, mode, i);
     peak = Math.max(peak, sample.peak);
     live = Math.max(live, sample.live - baseline);
   }
