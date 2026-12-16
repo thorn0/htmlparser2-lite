@@ -770,7 +770,7 @@ const parse = (markup, options = DEFAULT_OPTIONS) => {
 
 const FOREIGN_MODE = 1;
 const XML_MODE = 2;
-const MAX_CACHED_TAGS = 32;
+const MAX_CACHED_NAMES = 32;
 
 const inContext = (mode, context) => {
   if (context == null) return mode;
@@ -815,6 +815,8 @@ const serialize = (dom, options = {}) => {
     stack.push(mode, node);
   }
 
+  let attributes;
+  let attributeMisses = 0;
   let tags;
   let reused = false;
   while (stack.length) {
@@ -844,7 +846,7 @@ const serialize = (dom, options = {}) => {
         end = `</${name}>`;
         if (output && tags !== null) {
           tags ??= new Map();
-          if (tags.size < MAX_CACHED_TAGS) {
+          if (tags.size < MAX_CACHED_NAMES) {
             tags.set(name, {
               _context: context,
               _void: isVoid,
@@ -863,10 +865,31 @@ const serialize = (dom, options = {}) => {
       output += start;
       for (const key in attribs) {
         const value = attribs[key];
+        let cacheAttribute = false;
+        if (
+          decodeEntities &&
+          tag &&
+          value &&
+          attributeMisses < MAX_CACHED_NAMES
+        ) {
+          const cached = (attributes ??= new Map()).get(key);
+          if (cached && cached._value === value) {
+            attributeMisses = 0;
+            output += cached._output;
+            continue;
+          }
+          attributeMisses++;
+          cacheAttribute = !cached && attributes.size < MAX_CACHED_NAMES;
+        }
         // A slash keeps a name like "=x" from being the value of the
         // attribute before it
-        output += key[0] == "=" ? ` /${key}` : ` ${key}`;
-        if (value || mode) output += `="${escape(value, attributeChars)}"`;
+        const prefix = key[0] == "=" ? ` /${key}` : ` ${key}`;
+        const suffix =
+          value || mode ? `="${escape(value, attributeChars)}"` : "";
+        if (cacheAttribute)
+          attributes.set(key, { _value: value, _output: prefix + suffix });
+        output += prefix;
+        output += suffix;
       }
       // Like when parsing, elements with HTML content (e.g. <foreignObject>)
       // aren't self-closing

@@ -52,6 +52,18 @@ test("XML escaping survives transitions into and out of foreign content", () => 
   );
 });
 
+test("decoded attributes can repeat, change and switch between HTML and SVG", () => {
+  const item = '<i title="a&amp;b&quot;" hidden></i>';
+  const markup =
+    "<main>" +
+    item.repeat(3) +
+    '<i title="different" hidden></i><svg><i title="a&amp;b&quot;" hidden=""/></svg>' +
+    item +
+    "</main>";
+  const dom = parse(markup, { xmlMode: true, decodeEntities: true });
+  assert.equal(serialize(dom, { decodeEntities: true }), markup);
+});
+
 test("quotes in attributes", () => {
   assert.equal(roundTrip("<div a='\"'>z</div>"), '<div a="&quot;">z</div>');
 });
